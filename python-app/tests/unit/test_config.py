@@ -7,6 +7,15 @@ from sportsnet.config import AppSettings
 from sportsnet.main import _configure_access_logging, _configure_training_logging
 
 
+def test_batch_iteration_limit_default_and_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SPORTSNET_MAX_BATCH_ITERATIONS", raising=False)
+    assert AppSettings(_env_file=None).max_batch_iterations == 2000
+    monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "300")
+    assert AppSettings(_env_file=None).max_batch_iterations == 300
+
+
 def test_training_log_level_defaults_to_info() -> None:
     settings = AppSettings(_env_file=None)
 

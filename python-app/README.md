@@ -18,6 +18,8 @@ resources. Each saved network has `<UUID>.model.keras` and `<UUID>.json` files
 under `Networks/<SPORT>` (for example, `Networks/NCAABB` or `Networks/MLB`);
 the JSON contains its descriptor and manifest. `Networks/descriptor-index.sqlite`
 provides a rebuildable search index.
+Batch requests accept up to 2,000 iterations by default. Override this limit
+with `SPORTSNET_MAX_BATCH_ITERATIONS` in the environment or `.env` file.
 When training reaches its maximum epochs without bringing training error below
 `maxNetworkError`, the server logs the final training error, target, and
 training confusion matrix at INFO. Evaluation is not run in this case.
