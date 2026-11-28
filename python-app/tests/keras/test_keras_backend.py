@@ -1,3 +1,6 @@
+import subprocess
+import sys
+import textwrap
 import weakref
 from dataclasses import replace
 from pathlib import Path
@@ -143,3 +146,103 @@ def test_batch_eager_training_matches_regular_training() -> None:
             rtol=1e-5,
             atol=1e-6,
         )
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("l2", [0.0, 0.01])
+def test_direct_batch_training_matches_fit(batch: bool, l2: float) -> None:
+    backend = KerasBackend()
+    spec = replace(_spec(), l2=l2)
+    direct = backend.build(spec, batch=batch)
+    reference = backend.build(spec, batch=batch)
+    features = np.random.default_rng(42).random((67, 2), dtype=np.float32)
+    labels = np.arange(len(features), dtype=np.int64) % 3
+    for epoch in range(3):
+        order = np.random.default_rng(epoch).permutation(len(features))
+        x, y = features[order], labels[order]
+        reference_loss = reference.model.fit(
+            x, y, epochs=1, batch_size=len(x), shuffle=False, verbose=0
+        ).history["loss"][0]
+        direct_loss = backend.train_one_epoch(direct, x, y).loss
+        assert direct_loss == pytest.approx(reference_loss, rel=1e-5, abs=1e-6)
+        expected = reference.model.predict(features, verbose=0)
+        np.testing.assert_allclose(
+            backend.predict_scores(direct, features), expected, rtol=1e-5, atol=1e-6
+        )
+
+
+def test_direct_operations_do_not_use_fit_or_predict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = KerasBackend()
+    handle = backend.build(_spec(), batch=True)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("fit and predict must not be used by the adapter")
+
+    monkeypatch.setattr(handle.model, "fit", forbidden)
+    monkeypatch.setattr(handle.model, "predict", forbidden)
+    features = np.asarray([[0.0, 1.0], [1.0, 0.0]], dtype=np.float32)
+    labels = np.asarray([0, 1], dtype=np.int64)
+    assert np.isfinite(backend.train_one_epoch(handle, features, labels).loss)
+    assert backend.predict_scores(handle, features).shape == (2, 3)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mach ports are macOS-specific")
+def test_repeated_training_and_inference_do_not_accumulate_mach_ports() -> None:
+    program = textwrap.dedent(
+        """
+        import ctypes
+        import numpy as np
+        from sportsnet.adapters.keras_backend import KerasBackend
+        from sportsnet.domain.models import ModelSpec
+
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        task = ctypes.c_uint.in_dll(lib, "mach_task_self_").value
+
+        def ports():
+            names = ctypes.POINTER(ctypes.c_uint)()
+            types = ctypes.POINTER(ctypes.c_uint)()
+            count, type_count = ctypes.c_uint(), ctypes.c_uint()
+            result = lib.mach_port_names(
+                ctypes.c_uint(task), ctypes.byref(names), ctypes.byref(count),
+                ctypes.byref(types), ctypes.byref(type_count),
+            )
+            if result:
+                raise RuntimeError(f"mach_port_names failed: {result}")
+            try:
+                return count.value
+            finally:
+                for pointer, size in ((names, count.value), (types, type_count.value)):
+                    result = lib.mach_vm_deallocate(
+                        ctypes.c_uint(task),
+                        ctypes.c_uint64(ctypes.cast(pointer, ctypes.c_void_p).value),
+                        ctypes.c_uint64(size * ctypes.sizeof(ctypes.c_uint)),
+                    )
+                    if result:
+                        raise RuntimeError(f"mach_vm_deallocate failed: {result}")
+
+        spec = ModelSpec((2, 4, 3), (0, 1, 2), "RELU", "SOFTMAX",
+                         "SPARSE_MCXENT", "ADAM", "XAVIER_UNIFORM", 0.01, 0.0, 42)
+        backend = KerasBackend()
+        handle = backend.build(spec, batch=True)
+        x = np.ones((100, 2), dtype=np.float32)
+        y = np.arange(100, dtype=np.int64) % 3
+        for _ in range(3):
+            backend.train_one_epoch(handle, x, y)
+            backend.predict_scores(handle, x)
+        before = ports()
+        for _ in range(25):
+            backend.train_one_epoch(handle, x, y)
+            backend.predict_scores(handle, x)
+        after = ports()
+        assert after - before <= 12, f"Mach ports grew from {before} to {after}"
+        """
+    )
+    subprocess.run(
+        [sys.executable, "-c", program],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )

@@ -114,18 +114,12 @@ class KerasBackend:
         typed_handle = _require_handle(handle)
         model = self._model(typed_handle)
         x, y = _validate_training_arrays(features, labels, typed_handle.spec)
-        history = model.fit(
-            x,
-            y,
-            epochs=1,
-            batch_size=len(x),
-            shuffle=False,
-            verbose=0,
-        )
-        values = history.history.get("loss")
-        if not values or not np.isfinite(values[-1]):
+        model.reset_metrics()
+        values = model.train_on_batch(x, y, return_dict=True)
+        loss = values.get("loss")
+        if loss is None or not np.isfinite(loss):
             raise ValidationError("Keras returned a missing or non-finite epoch loss")
-        return TrainingEpochResult(float(values[-1]))
+        return TrainingEpochResult(float(loss))
 
     def predict_scores(self, handle: object, features: NDArray[Any]) -> NDArray[Any]:
         typed_handle = _require_handle(handle)
@@ -133,13 +127,24 @@ class KerasBackend:
         values = np.asarray(features, dtype=np.float32)
         if (
             values.ndim != 2
+            or values.shape[0] == 0
             or values.shape[1] != typed_handle.spec.layout[0]
             or not np.isfinite(values).all()
         ):
             raise ValidationError("prediction features have invalid shape or values")
-        predictions = np.asarray(model.predict(values, verbose=0), dtype=np.float64)
         expected = (values.shape[0], len(typed_handle.spec.output_classes))
-        if predictions.shape != expected or not np.isfinite(predictions).all():
+        predictions = np.empty(expected, dtype=np.float64)
+        for start in range(0, len(values), 32):
+            batch_values = values[start : start + 32]
+            batch_predictions = np.asarray(
+                model(batch_values, training=False), dtype=np.float64
+            )
+            if batch_predictions.shape != (len(batch_values), expected[1]):
+                raise ValidationError(
+                    "Keras returned invalid prediction shape or values"
+                )
+            predictions[start : start + len(batch_values)] = batch_predictions
+        if not np.isfinite(predictions).all():
             raise ValidationError("Keras returned invalid prediction shape or values")
         return predictions
 

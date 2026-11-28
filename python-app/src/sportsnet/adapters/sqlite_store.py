@@ -124,7 +124,7 @@ class SQLiteEventStore:
         else:
             query += " ORDER BY system_time_millis DESC, event_id DESC LIMIT ?"
             parameters.append(most_recent_n)
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(query, parameters).fetchall()
         events = tuple(_event_from_json(row[0]) for row in rows)
         return tuple(reversed(events)) if most_recent_n is not None else events
@@ -147,10 +147,14 @@ class SQLiteEventStore:
         connection = sqlite3.connect(
             self.path, timeout=self.busy_timeout_ms / 1000, isolation_level="IMMEDIATE"
         )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+        except BaseException:
+            connection.close()
+            raise
         return connection
 
 
