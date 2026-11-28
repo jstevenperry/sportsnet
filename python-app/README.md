@@ -67,6 +67,15 @@ The summary also lists the structure algorithm, distinct hidden-layer counts
 from completed iterations, updater, hidden and output activations, L2
 regularization lambda, and learning rate. Hidden-layer counts are unavailable
 if no iteration completed; user-defined layouts determine their own counts.
+The batch summary reports highest, lowest, mean, and median evaluation accuracy
+across returned, evaluated networks, including those not saved because they missed
+the evaluation threshold. The highest and lowest include network IDs; when
+accuracies tie, the first iteration wins. Networks without evaluation metrics are
+excluded, and all four values are unavailable when there are no evaluations.
+The completion event reports `evaluatedNetworks`, `highestAccuracy` and
+`lowestAccuracy` objects containing `networkId` and `accuracy`, and
+`meanAccuracy` and `medianAccuracy`; event accuracies are fractions from 0 to 1,
+while the log displays percentages. An unsaved network ID is not a saved model.
 Routine HTTP access logs are suppressed by default. Set
 `SPORTSNET_ACCESS_LOG_LEVEL=DEBUG` in `.env` to show them at DEBUG level;
 `INFO` is the default. Endpoint warnings and errors remain enabled.

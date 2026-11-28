@@ -323,6 +323,11 @@ def test_batch_logs_iteration_position_and_results(
         "  Below evaluation threshold:       0\n"
         "  Failed:                           0\n"
         "  Cancelled:                        0\n"
+        "  Evaluated networks:               1\n"
+        "  Highest accuracy:                 50.00% (network model-1)\n"
+        "  Lowest accuracy:                  50.00% (network model-1)\n"
+        "  Mean accuracy:                    50.00%\n"
+        "  Median accuracy:                  50.00%\n"
         "  Total training time (ms):         3750\n"
         "  Average time per iteration (ms):  1875.00"
     )
@@ -342,6 +347,11 @@ def test_batch_logs_iteration_position_and_results(
         "trained": 1,
         "trainingTargetNotMet": 1,
         "evaluationBelowThreshold": 0,
+        "evaluatedNetworks": 1,
+        "highestAccuracy": {"networkId": "model-1", "accuracy": 0.5},
+        "lowestAccuracy": {"networkId": "model-1", "accuracy": 0.5},
+        "meanAccuracy": 0.5,
+        "medianAccuracy": 0.5,
         "totalTrainingElapsedMillis": 3750,
         "averageIterationElapsedMillis": 1875.0,
         "trainingYears": [2019, 2020],
@@ -412,6 +422,8 @@ def test_batch_summary_distinguishes_evaluation_rejection_and_failure(
     assert end.additional_context["persisted"] == 1
     assert end.additional_context["evaluationBelowThreshold"] == 1
     assert end.additional_context["notStarted"] == 1
+    assert end.additional_context["evaluatedNetworks"] == 2
+    assert end.additional_context["medianAccuracy"] == 0.5
 
 
 @pytest.mark.parametrize("before_start", [True, False])
@@ -461,6 +473,103 @@ def test_batch_summary_reports_cancellation(
     else:
         assert end.additional_context["averageIterationElapsedMillis"] is not None
     assert end.additional_context["hiddenLayerCounts"] == []
+    assert end.additional_context["evaluatedNetworks"] == 0
+    for key in ("highestAccuracy", "lowestAccuracy", "meanAccuracy", "medianAccuracy"):
+        assert end.additional_context[key] is None
+    assert "Highest accuracy:                 N/A (no evaluations)" in summary
+    assert "Median accuracy:                  N/A (no evaluations)" in summary
+
+
+@pytest.mark.parametrize(
+    ("accuracies", "expected_mean", "expected_median"),
+    [
+        ([0.0], 0.0, 0.0),
+        ([0.8, 0.2, 0.5], 0.5, 0.5),
+        ([0.8, 0.2, 0.4, 0.6], 0.5, 0.5),
+        ([0.0, 0.1, 0.2, 1.0], 0.325, 0.15),
+        ([0.8, 0.2, 0.8, 0.2], 0.5, 0.5),
+    ],
+)
+def test_batch_accuracy_statistics(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    accuracies: list[float],
+    expected_mean: float,
+    expected_median: float,
+) -> None:
+    class Training:
+        def __init__(self) -> None:
+            self.iteration = 0
+
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            value = accuracies[self.iteration]
+            self.iteration += 1
+            return TrainingOutcome(
+                "persisted" if self.iteration == 1 else "completed_below_threshold",
+                f"model-{self.iteration}",
+                None,
+                replace(_METRICS, accuracy=value),
+                1,
+                "max_network_error_reached",
+                (1, 2, 2),
+                _METRICS,
+                0.25,
+                (0, 1),
+            )
+
+    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    service = BatchService(training=Training(), management=management)
+    service._capacity.acquire()
+    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+        service._run("run-accuracy", _request(), len(accuracies), Event())
+    service.shutdown()
+
+    end = next(
+        event
+        for event in management.list_all()
+        if event.management_event_type == ManagementEventType.TRAIN_NETWORK_BATCH_END
+    )
+    context = end.additional_context
+    assert context["evaluatedNetworks"] == len(accuracies)
+    assert context["highestAccuracy"] == {
+        "networkId": f"model-{accuracies.index(max(accuracies)) + 1}",
+        "accuracy": max(accuracies),
+    }
+    assert context["lowestAccuracy"] == {
+        "networkId": f"model-{accuracies.index(min(accuracies)) + 1}",
+        "accuracy": min(accuracies),
+    }
+    assert context["meanAccuracy"] == pytest.approx(expected_mean)
+    assert context["medianAccuracy"] == pytest.approx(expected_median)
+    summary = next(
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("Batch training summary")
+    )
+    assert f"Mean accuracy:                    {expected_mean * 100:.2f}%" in summary
+    assert f"Median accuracy:                  {expected_median * 100:.2f}%" in summary
+
+
+def test_batch_releases_capacity_when_accuracy_query_fails(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class BrokenSearchStore(SQLiteEventStore):
+        def search(self, **kwargs):
+            raise RepositoryError("accuracy query failed")
+
+    management = ManagementService(BrokenSearchStore(tmp_path / "events.sqlite"))
+    service = BatchService(training=_BlockingTraining(), management=management)
+    cancellation = Event()
+    cancellation.set()
+    service._capacity.acquire()
+    with pytest.raises(RepositoryError, match="accuracy query failed"):
+        service._run("run-query-failure", _request(), 1, cancellation)
+    assert service._capacity.acquire(blocking=False)
+    service._capacity.release()
+    service.shutdown()
+    assert "Failed to calculate batch accuracy summary" in caplog.text
 
 
 def test_batch_summary_counts_cancellation_between_iterations(
@@ -503,6 +612,8 @@ def test_batch_summary_counts_cancellation_between_iterations(
     assert "Training target not met:          0" in summary
     assert "Failed:                           0" in summary
     assert "Cancelled:                        1" in summary
+    assert "Highest accuracy:                 50.00% (network model-id)" in summary
+    assert "Mean accuracy:                    50.00%" in summary
 
 
 def test_batch_total_includes_failed_iterations(
