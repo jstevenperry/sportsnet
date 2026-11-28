@@ -1,4 +1,5 @@
 import logging
+import weakref
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
@@ -56,6 +57,45 @@ def _request() -> TrainingRequest:
         normalizer="NORMALIZER_STANDARDIZE",
         seed=3,
     )
+
+
+def test_previous_outcome_is_released_before_next_iteration(tmp_path: Path) -> None:
+    class Marker:
+        pass
+
+    class Training:
+        previous: weakref.ReferenceType[Marker] | None = None
+        count = 0
+
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            if self.previous is not None:
+                assert self.previous() is None
+            self.count += 1
+            marker = Marker()
+            self.previous = weakref.ref(marker)
+            return TrainingOutcome(
+                "completed_below_threshold",
+                "model-id",
+                {"marker": marker},
+                None,
+                1,
+                "maximum_epochs_reached",
+                (1, 2, 2),
+                _METRICS,
+                0.25,
+                (0, 1),
+            )
+
+    training = Training()
+    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    service = BatchService(training=training, management=management)
+    service._capacity.acquire()
+    service._run("run", _request(), 2, Event())
+    service.shutdown()
+    assert training.count == 2
+    assert training.previous is not None and training.previous() is None
 
 
 def test_batch_id_is_assigned_before_enqueue_and_capacity_is_bounded(

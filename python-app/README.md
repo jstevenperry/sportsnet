@@ -35,6 +35,14 @@ Unmatched participants are excluded for the affected year with a warning about
 possible missing aliases or season rows. NCAA tournament inference still
 rejects incomplete joins. Missing participant
 labels and malformed or non-finite statistics remain errors.
+Training season data and participants are cached per sport and year and reloaded
+when their CSV files or the NCAA alias file change. Each batch also reuses its
+assembled training and evaluation datasets, releasing them when the batch ends.
+Tournament season loading remains separate because it validates all teams
+rather than only tournament participants.
+Batch models use TensorFlow eager execution to avoid accumulating a new compiled
+training graph for every network; this may reduce training throughput compared
+with single-model training.
 For each batch iteration, the server logs its position and remaining count
 before training, then its outcome, model ID, epoch count, and stop reason when
 it finishes, along with the resolved network layout, iteration elapsed time,

@@ -67,7 +67,7 @@ class KerasBackend:
             "tensorflow": tf.__version__,
         }
 
-    def build(self, spec: ModelSpec) -> KerasHandle:
+    def build(self, spec: ModelSpec, *, batch: bool = False) -> KerasHandle:
         import keras
         import tensorflow as tf
 
@@ -104,6 +104,7 @@ class KerasBackend:
         model.compile(
             optimizer=optimizer,
             loss="sparse_categorical_crossentropy",
+            run_eagerly=batch,
         )
         return KerasHandle(model=model, spec=spec)
 

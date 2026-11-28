@@ -1,11 +1,13 @@
 """Bounded in-process batch training executor."""
 
+import gc
 import logging
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from dataclasses import replace
 
 from sportsnet.application.management import ManagementService
@@ -112,9 +114,20 @@ class BatchService:
         iterations: int,
         cancellation: threading.Event,
     ) -> None:
+        batch_data = getattr(self.training, "batch_data", None)
+        with batch_data() if batch_data is not None else nullcontext():
+            self._run_iterations(run_id, request, iterations, cancellation)
+
+    def _run_iterations(
+        self,
+        run_id: str,
+        request: TrainingRequest,
+        iterations: int,
+        cancellation: threading.Event,
+    ) -> None:
         persisted = below_threshold = failed = cancelled = 0
         started = trained = training_target_not_met = evaluation_below_threshold = 0
-        hidden_layer_counts: set[int] = set()
+        hidden_layer_counts_mask = 0
         total_iteration_seconds = 0.0
         try:
             for iteration in range(1, iterations + 1):
@@ -141,6 +154,7 @@ class BatchService:
                     request.seed + iteration,
                 )
                 iteration_seconds: float | None = None
+                outcome: TrainingOutcome | None = None
                 try:
                     outcome = self.training.train(
                         replace(request, seed=request.seed + iteration),
@@ -163,7 +177,7 @@ class BatchService:
                             outcome.status,
                         )
                     if outcome.status in ("persisted", "completed_below_threshold"):
-                        hidden_layer_counts.add(len(outcome.layout) - 2)
+                        hidden_layer_counts_mask |= 1 << (len(outcome.layout) - 2)
                         if outcome.stop_reason == "max_network_error_reached":
                             trained += 1
                             if outcome.status == "completed_below_threshold":
@@ -250,7 +264,15 @@ class BatchService:
                     )
                     if not self.continue_on_failure:
                         break
+                finally:
+                    outcome = None
+                    gc.collect()
         finally:
+            hidden_layer_counts = [
+                count
+                for count in range(hidden_layer_counts_mask.bit_length())
+                if hidden_layer_counts_mask & (1 << count)
+            ]
             average_iteration_millis = (
                 total_iteration_seconds * 1000 / started if started else None
             )
@@ -282,7 +304,7 @@ class BatchService:
                 ", ".join(map(str, request.evaluation_years)),
                 request.algorithm if request.algorithm is not None else "not specified",
                 (
-                    ", ".join(map(str, sorted(hidden_layer_counts)))
+                    ", ".join(map(str, hidden_layer_counts))
                     if hidden_layer_counts
                     else "N/A (no completed iterations)"
                 ),
@@ -331,7 +353,7 @@ class BatchService:
                         "trainingYears": list(request.training_years),
                         "evaluationYears": list(request.evaluation_years),
                         "networkStructureAlgorithm": request.algorithm,
-                        "hiddenLayerCounts": sorted(hidden_layer_counts),
+                        "hiddenLayerCounts": hidden_layer_counts,
                         "updater": request.optimizer,
                         "hiddenActivation": request.hidden_activation,
                         "outputActivation": request.output_activation,
