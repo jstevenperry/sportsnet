@@ -181,7 +181,8 @@ Use fake repositories and a fake backend to cover:
 - tournament scoring of multiple valid models, filtering of ineligible or
   corrupt models (including models whose training or evaluation years contain
   the tournament year, overlapping year sets, and missing year metadata, plus
-  the evaluation-year allow switch), duplicate-ID behavior, stable ranking, and no data races;
+  the evaluation-year allow switch; ineligibility decided from metadata before
+  any model load; explicit failure when no network remains), duplicate-ID behavior, stable ranking, and no data races;
 - invalid tournament-data row widths, required values, or team joins
   fail the request before any model prediction; no partial ranking or bracket
   output is returned, and a correlated failure event is recorded;

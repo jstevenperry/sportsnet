@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.domain.errors import RepositoryError, ValidationError
+from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
 from sportsnet.domain.metrics import ClassificationMetrics
 from sportsnet.domain.models import ModelSpec
 from sportsnet.domain.preprocessing import Preprocessor
@@ -391,3 +391,21 @@ def test_reindex_serializes_with_publication(
         descriptor = publication.result(timeout=5)
         assert reindex.result(timeout=5) == ()
     assert repository.list_descriptors("synthetic") == (descriptor,)
+
+
+def test_read_manifest_reads_metadata_without_loading_the_model(
+    tmp_path: Path,
+) -> None:
+    backend = _FakeBackend()
+    repository = FilesystemModelRepository(tmp_path / "models", backend)
+    repository.persist_model(**_arguments(object()))
+    loads = backend.loads
+    manifest = repository.read_manifest("model-123", "synthetic")
+    assert manifest["modelId"] == "model-123"
+    assert "trainingYears" in manifest and "evaluationYears" in manifest
+    assert backend.loads == loads
+    with pytest.raises(NotFoundError):
+        repository.read_manifest("unknown", "synthetic")
+    (tmp_path / "models" / "SYNTHETIC" / "model-123.json").write_text("{bad")
+    with pytest.raises(RepositoryError):
+        repository.read_manifest("model-123", "synthetic")

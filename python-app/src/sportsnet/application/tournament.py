@@ -29,6 +29,8 @@ class TournamentData(Protocol):
 
 
 class TournamentModels(Protocol):
+    def read_manifest(self, model_id: str, sport: str) -> Mapping[str, object]: ...
+
     def load(self, model_id: str, sport: str, schema: SportSchema) -> ModelHandle: ...
 
 
@@ -135,9 +137,12 @@ class TournamentService:
             teams = _validate_season(season, schema, year)
             aggregated = {team: 0.0 for team in teams}
             valid_models = 0
-            total = len(model_ids)
+            eligible_ids = self._eligible_model_ids(
+                model_ids, schema, year, correlation_id
+            )
+            total = len(eligible_ids)
             loop_started = time.monotonic()
-            for position, model_id in enumerate(model_ids, start=1):
+            for position, model_id in enumerate(eligible_ids, start=1):
                 model_started = time.monotonic()
                 used = self._score_model(
                     model_id, schema, teams, aggregated, year, correlation_id
@@ -181,6 +186,48 @@ class TournamentService:
         )
         return output
 
+    def _eligible_model_ids(
+        self,
+        model_ids: Sequence[str],
+        schema: SportSchema,
+        year: int,
+        correlation_id: str,
+    ) -> tuple[str, ...]:
+        """Filter on manifest metadata only, before any model is loaded."""
+        eligible: list[str] = []
+        for model_id in model_ids:
+            try:
+                manifest = self.models.read_manifest(model_id, schema.sport_id)
+            except (NotFoundError, RepositoryError) as error:
+                self._warn(correlation_id, schema.sport_id, model_id, str(error))
+                continue
+            if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
+                self._warn(correlation_id, schema.sport_id, model_id, "sport mismatch")
+                continue
+            ineligible = _year_ineligibility(
+                manifest, year, self.allow_evaluation_years_for_prediction
+            )
+            if ineligible is not None:
+                self._warn(correlation_id, schema.sport_id, model_id, ineligible)
+                continue
+            eligible.append(model_id)
+        if not eligible:
+            message = (
+                f"no valid networks available for the {year} {schema.sport_id} "
+                f"simulation: none of the {len(model_ids)} requested networks "
+                "passed validation"
+            )
+            logger.error("Simulation %s: %s", year, message)
+            raise ValidationError(message)
+        logger.info(
+            "Simulation %s: %d of %d requested networks are eligible; %d skipped",
+            year,
+            len(eligible),
+            len(model_ids),
+            len(model_ids) - len(eligible),
+        )
+        return tuple(eligible)
+
     def _score_model(
         self,
         model_id: str,
@@ -197,16 +244,6 @@ class TournamentService:
             return False
         model = loaded.model
         preprocessor = loaded.preprocessor
-        manifest = loaded.manifest
-        if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
-            self._warn(correlation_id, schema.sport_id, model_id, "sport mismatch")
-            return False
-        ineligible = _year_ineligibility(
-            manifest, year, self.allow_evaluation_years_for_prediction
-        )
-        if ineligible is not None:
-            self._warn(correlation_id, schema.sport_id, model_id, ineligible)
-            return False
         matrix = np.asarray([teams[name].features for name in sorted(teams)])
         prepared = preprocessor.transform(matrix.tolist())
         predictions = np.asarray(

@@ -51,7 +51,9 @@ Networks whose training or evaluation years include `tournamentYear` (or whose
 year sets overlap or are missing) MUST be skipped with a warning event and
 contribute nothing to the result; evaluation years are permitted only when
 `allow.evaluation.years.for.prediction` is enabled. If no eligible network
-remains the request fails.
+remains the request fails with an explicit "no valid networks available"
+message. Eligibility is decided from each network's metadata file before any
+network is loaded.
 ### 1.3 MLB routes
 
 The current MLB controller uses the same generic service operations under

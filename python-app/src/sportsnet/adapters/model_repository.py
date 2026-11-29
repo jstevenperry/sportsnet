@@ -269,24 +269,33 @@ class FilesystemModelRepository:
             ).fetchall()
         return tuple(json.loads(row[0]) for row in rows)
 
+    def read_manifest(self, model_id: str, sport: str) -> dict[str, Any]:
+        """Read only the model's ``{id}.json`` metadata, without loading the model."""
+        if self.get_descriptor(model_id, sport) is None:
+            raise NotFoundError(f"unknown persisted model: {model_id}")
+        _validate_path_segment(model_id, "model id")
+        manifest_path = self._sport_root(sport) / f"{model_id}.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RepositoryError("model manifest is missing or corrupt") from error
+        if not isinstance(manifest, dict):
+            raise RepositoryError("model manifest is missing or corrupt")
+        if (
+            manifest.get("modelId") != model_id
+            or str(manifest.get("sport", "")).casefold() != sport.casefold()
+        ):
+            raise RepositoryError("model identity does not match its manifest")
+        return manifest
+
     def load(
         self, model_id: str, sport: str, schema: SportSchema | None = None
     ) -> ModelHandle:
         descriptor = self.get_descriptor(model_id, sport)
         if descriptor is None:
             raise NotFoundError(f"unknown persisted model: {model_id}")
-        _validate_path_segment(model_id, "model id")
         sport_root = self._sport_root(sport)
-        manifest_path = sport_root / f"{model_id}.json"
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise RepositoryError("model manifest is missing or corrupt") from error
-        if (
-            manifest.get("modelId") != model_id
-            or str(manifest.get("sport", "")).casefold() != sport.casefold()
-        ):
-            raise RepositoryError("model identity does not match its manifest")
+        manifest = self.read_manifest(model_id, sport)
         if (
             manifest.get("artifactFormat") != "keras-v1"
             or manifest.get("artifactVersion") != 1

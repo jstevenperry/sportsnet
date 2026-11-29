@@ -167,8 +167,10 @@ to standard output; pass `--base-url` to use a different server.
 
 A saved network is skipped (with a warning event) for a simulation when the
 tournament year is one of its training or evaluation years, or when those years
-overlap or are missing from its manifest. If no eligible network remains, the
-request fails.
+overlap or are missing from its manifest. This is decided from each network's
+`{id}.json` metadata before any model is loaded, so skipped networks are logged
+up front. If no eligible network remains, the request fails with a "no valid
+networks available" message.
 
 The batch endpoint responds with `202 Accepted` and a `batchTrainingRunId`
 after the work is accepted; training continues in the server. By default, the

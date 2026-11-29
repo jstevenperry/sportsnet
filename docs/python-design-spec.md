@@ -728,7 +728,12 @@ generic service code.
 Tournament orchestration loads only persisted model IDs, validates sport and
 year eligibility, applies each model's fitted preprocessor, checks finite
 output shape/class order, and emits explicit warnings/events for skipped
-corrupt, unknown, or ineligible models. Year eligibility mirrors the legacy
+corrupt, unknown, or ineligible models. Eligibility MUST be decided up front
+from each model's `{modelId}.json` metadata alone (sport, training/evaluation
+years), before any model artifact is loaded and before the run begins: skipped
+networks are logged first, and only the remaining networks are loaded and
+scored. If no network remains eligible, log and return an explicit "no valid
+networks available" failure. Year eligibility mirrors the legacy
 `isValidYearForTournamentPrediction`: a model MUST be skipped (warning event,
 no inference) if the tournament year is in its manifest `trainingYears`, if its
 training and evaluation years overlap, or, unless

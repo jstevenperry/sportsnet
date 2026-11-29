@@ -30,14 +30,17 @@ class _Models:
         self.calls = 0
         self.years: dict[str, dict[str, object]] = {}
 
-    def load(self, model_id: str, sport: str, schema: SportSchema):
-        self.calls += 1
+    def read_manifest(self, model_id: str, sport: str):
         years = self.years.get(
             model_id, {"trainingYears": [2020], "evaluationYears": [2021]}
         )
+        return {"sport": sport, **years}
+
+    def load(self, model_id: str, sport: str, schema: SportSchema):
+        self.calls += 1
         return SimpleNamespace(
             descriptor={"networkId": model_id},
-            manifest={"sport": sport, **years},
+            manifest=self.read_manifest(model_id, sport),
             model=object(),
             preprocessor=SimpleNamespace(transform=lambda rows: np.asarray(rows)),
         )
@@ -157,10 +160,10 @@ def test_tournament_logs_progress_and_year_skips(
     messages = [record.getMessage() for record in caplog.records]
     assert any("a-bad" in m and "is a training year" in m for m in messages)
     assert any(
-        "network 1 of 2" in m and "skipped" in m and "estimated remaining 00:00:00" in m
+        "network 1 of 1" in m and "used" in m and "estimated remaining 00:00:00" in m
         for m in messages
     )
-    assert any("network 2 of 2" in m and "used" in m for m in messages)
+    assert any("1 of 2 requested networks are eligible" in m for m in messages)
 
 
 def test_format_duration() -> None:
@@ -168,3 +171,30 @@ def test_format_duration() -> None:
 
     assert _format_duration(3725.4) == "01:02:05"
     assert _format_duration(-1) == "00:00:00"
+
+
+def test_tournament_filters_on_metadata_before_loading_any_model(
+    tmp_path: Path,
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {
+        "bad-train": {"trainingYears": [2024], "evaluationYears": [2021]},
+        "bad-eval": {"trainingYears": [2020], "evaluationYears": [2024]},
+    }
+    service.run(
+        "synthetic",
+        {"networkIds": ["bad-train", "bad-eval", "good"], "tournamentYear": 2024},
+    )
+    assert models.calls == 1
+
+
+def test_tournament_reports_when_no_networks_are_available(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {"a": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        with pytest.raises(ValidationError, match="no valid networks available"):
+            service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
+    assert models.calls == 0
+    assert any("no valid networks available" in r.getMessage() for r in caplog.records)
