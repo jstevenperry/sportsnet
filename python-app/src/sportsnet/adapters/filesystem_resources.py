@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from pathlib import Path
+from threading import Lock
 
 from sportsnet.domain.datasets import TrainingDataset, assemble_dataset
 from sportsnet.domain.errors import ValidationError
@@ -30,6 +31,15 @@ class FilesystemDatasetProvider:
         self.resource_root = resource_root.resolve()
         self.registry = registry
         self.require_ncaabb_alias_file = require_ncaabb_alias_file
+        self._training_seasons: dict[
+            tuple[str, int],
+            tuple[
+                tuple[tuple[int, int, int] | None, ...],
+                Mapping[str, SeasonData],
+                tuple[TournamentParticipant, ...],
+            ],
+        ] = {}
+        self._training_seasons_lock = Lock()
 
     def build(self, sport: str, years: tuple[int, ...]) -> TrainingDataset:
         schema = self.registry.get(sport)
@@ -38,48 +48,84 @@ class FilesystemDatasetProvider:
         unsupported = set(years).difference(schema.training_years)
         if unsupported:
             raise ValidationError(f"unsupported training years: {sorted(unsupported)}")
-        aliases: Mapping[str, str] | None = None
-        sport_root = self._sport_root(schema)
-        if schema.sport_id.casefold() == "ncaabb":
-            alias_path = sport_root / "data" / "SeasonData-Alias.csv"
-            if alias_path.exists():
-                aliases = load_aliases(alias_path)
-            elif self.require_ncaabb_alias_file:
-                raise ValidationError(
-                    f"required alias file is missing: {alias_path.name}"
-                )
-
         seasons: dict[int, Mapping[str, SeasonData]] = {}
         participants: list[TournamentParticipant] = []
         for year in years:
+            season, year_participants = self._training_season(schema, year)
+            seasons[year] = season
+            participants.extend(year_participants)
+        return assemble_dataset(schema, seasons, participants, years)
+
+    def _training_season(
+        self, schema: SportSchema, year: int
+    ) -> tuple[Mapping[str, SeasonData], tuple[TournamentParticipant, ...]]:
+        key = (schema.sport_id.casefold(), year)
+        with self._training_seasons_lock:
+            sport_root = self._sport_root(schema)
             directory = sport_root / "data" / str(year)
             self._assert_beneath_root(directory)
-            if schema.sport_id.casefold() == "ncaabb":
-                year_participants = load_ncaabb_participants(
+            if key[0] == "ncaabb":
+                paths = (
+                    sport_root / "data" / "SeasonData-Alias.csv",
+                    directory / "tournament_participant_all.csv",
+                    *(
+                        directory / name
+                        for name in (
+                            "BasicSeasonData.csv",
+                            "OpponentSeasonData.csv",
+                            "AdvancedSeasonData.csv",
+                            "AdvancedOpponentSeasonData.csv",
+                        )
+                    ),
+                )
+            elif key[0] == "mlb":
+                paths = (
+                    directory / "playoff-results.csv",
+                    *(
+                        directory / f"{year}-Team-{kind}.csv"
+                        for kind in ("Batting", "Pitching", "Fielding")
+                    ),
+                )
+            else:
+                raise ValidationError(
+                    f"no filesystem CSV adapter is configured for {schema.sport_id}"
+                )
+            signature = _file_signature(paths)
+            cached = self._training_seasons.get(key)
+            if cached is not None and cached[0] == signature:
+                return cached[1], cached[2]
+            if key[0] == "ncaabb":
+                alias_path = sport_root / "data" / "SeasonData-Alias.csv"
+                if alias_path.exists():
+                    aliases = load_aliases(alias_path)
+                elif self.require_ncaabb_alias_file:
+                    raise ValidationError(
+                        f"required alias file is missing: {alias_path.name}"
+                    )
+                else:
+                    aliases = None
+                participants = load_ncaabb_participants(
                     directory / "tournament_participant_all.csv", year, aliases
                 )
                 season = load_ncaabb_season(
                     directory,
                     year,
                     aliases,
-                    participant_names={item.team_name for item in year_participants},
+                    participant_names={item.team_name for item in participants},
                 )
-                seasons[year] = season
-                participants.extend(
-                    participant
-                    for participant in year_participants
-                    if participant.team_name in season
+                participants = tuple(
+                    item for item in participants if item.team_name in season
                 )
-            elif schema.sport_id.casefold() == "mlb":
-                seasons[year] = load_mlb_season(directory, year)
-                participants.extend(
-                    load_mlb_participants(directory / "playoff-results.csv", year)
+            elif key[0] == "mlb":
+                season = load_mlb_season(directory, year)
+                participants = load_mlb_participants(
+                    directory / "playoff-results.csv", year
                 )
+            if signature == _file_signature(paths):
+                self._training_seasons[key] = (signature, season, participants)
             else:
-                raise ValidationError(
-                    f"no filesystem CSV adapter is configured for {schema.sport_id}"
-                )
-        return assemble_dataset(schema, seasons, participants, years)
+                self._training_seasons.pop(key, None)
+            return season, participants
 
     def available_training_years(self, sport: str) -> tuple[int, ...]:
         schema = self.registry.get(sport)
@@ -147,3 +193,15 @@ class FilesystemDatasetProvider:
             and self.resource_root not in resolved.parents
         ):
             raise ValidationError("resource path escapes configured read root")
+
+
+def _file_signature(paths: tuple[Path, ...]) -> tuple[tuple[int, int, int] | None, ...]:
+    signature: list[tuple[int, int, int] | None] = []
+    for path in paths:
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            signature.append(None)
+        else:
+            signature.append((stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)

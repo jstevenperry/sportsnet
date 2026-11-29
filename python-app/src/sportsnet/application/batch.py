@@ -1,12 +1,16 @@
 """Bounded in-process batch training executor."""
 
+import gc
 import logging
+import math
+import statistics
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from dataclasses import replace
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 
 from sportsnet.application.management import ManagementService
 from sportsnet.application.training import (
@@ -29,7 +33,7 @@ class BatchService:
         management: ManagementService,
         max_workers: int = 1,
         queue_capacity: int = 10,
-        max_iterations: int = 100,
+        max_iterations: int = 2000,
         continue_on_failure: bool = False,
         id_factory: Callable[[], str] | None = None,
     ) -> None:
@@ -112,9 +116,20 @@ class BatchService:
         iterations: int,
         cancellation: threading.Event,
     ) -> None:
+        batch_data = getattr(self.training, "batch_data", None)
+        with batch_data() if batch_data is not None else nullcontext():
+            self._run_iterations(run_id, request, iterations, cancellation)
+
+    def _run_iterations(
+        self,
+        run_id: str,
+        request: TrainingRequest,
+        iterations: int,
+        cancellation: threading.Event,
+    ) -> None:
         persisted = below_threshold = failed = cancelled = 0
         started = trained = training_target_not_met = evaluation_below_threshold = 0
-        hidden_layer_counts: set[int] = set()
+        hidden_layer_counts_mask = 0
         total_iteration_seconds = 0.0
         try:
             for iteration in range(1, iterations + 1):
@@ -141,6 +156,7 @@ class BatchService:
                     request.seed + iteration,
                 )
                 iteration_seconds: float | None = None
+                outcome: TrainingOutcome | None = None
                 try:
                     outcome = self.training.train(
                         replace(request, seed=request.seed + iteration),
@@ -163,7 +179,7 @@ class BatchService:
                             outcome.status,
                         )
                     if outcome.status in ("persisted", "completed_below_threshold"):
-                        hidden_layer_counts.add(len(outcome.layout) - 2)
+                        hidden_layer_counts_mask |= 1 << (len(outcome.layout) - 2)
                         if outcome.stop_reason == "max_network_error_reached":
                             trained += 1
                             if outcome.status == "completed_below_threshold":
@@ -182,6 +198,13 @@ class BatchService:
                             "iteration": iteration,
                             "networkId": outcome.model_id,
                             "seed": request.seed + iteration,
+                            "evaluationAccuracy": (
+                                outcome.metrics.accuracy
+                                if outcome.metrics is not None
+                                and outcome.status
+                                in ("persisted", "completed_below_threshold")
+                                else None
+                            ),
                         },
                         elapsed_time_millis=elapsed_time_millis,
                     )
@@ -250,7 +273,27 @@ class BatchService:
                     )
                     if not self.continue_on_failure:
                         break
+                finally:
+                    outcome = None
+                    gc.collect()
         finally:
+            try:
+                accuracy = _batch_accuracy(self.management, run_id, request.sport_id)
+            except Exception:
+                logger.exception(
+                    "Failed to calculate batch accuracy summary run_id=%s sport=%s",
+                    run_id,
+                    request.sport_id,
+                )
+                with self._lock:
+                    self._active.pop(run_id, None)
+                    self._capacity.release()
+                raise
+            hidden_layer_counts = [
+                count
+                for count in range(hidden_layer_counts_mask.bit_length())
+                if hidden_layer_counts_mask & (1 << count)
+            ]
             average_iteration_millis = (
                 total_iteration_seconds * 1000 / started if started else None
             )
@@ -274,6 +317,11 @@ class BatchService:
                 "  Below evaluation threshold:       %d\n"
                 "  Failed:                           %d\n"
                 "  Cancelled:                        %d\n"
+                "  Evaluated networks:               %d\n"
+                "  Highest accuracy:                 %s\n"
+                "  Lowest accuracy:                  %s\n"
+                "  Mean accuracy:                    %s\n"
+                "  Median accuracy:                  %s\n"
                 "  Total training time (ms):         %d\n"
                 "  Average time per iteration (ms):  %s",
                 run_id,
@@ -282,7 +330,7 @@ class BatchService:
                 ", ".join(map(str, request.evaluation_years)),
                 request.algorithm if request.algorithm is not None else "not specified",
                 (
-                    ", ".join(map(str, sorted(hidden_layer_counts)))
+                    ", ".join(map(str, hidden_layer_counts))
                     if hidden_layer_counts
                     else "N/A (no completed iterations)"
                 ),
@@ -300,6 +348,11 @@ class BatchService:
                 evaluation_below_threshold,
                 failed,
                 cancelled,
+                accuracy.count,
+                _format_extreme(accuracy.highest_accuracy, accuracy.highest_id),
+                _format_extreme(accuracy.lowest_accuracy, accuracy.lowest_id),
+                _format_accuracy(accuracy.mean),
+                _format_accuracy(accuracy.median),
                 int(total_iteration_seconds * 1000),
                 (
                     f"{average_iteration_millis:.2f}"
@@ -324,6 +377,25 @@ class BatchService:
                         "trained": trained,
                         "trainingTargetNotMet": training_target_not_met,
                         "evaluationBelowThreshold": evaluation_below_threshold,
+                        "evaluatedNetworks": accuracy.count,
+                        "highestAccuracy": (
+                            {
+                                "networkId": accuracy.highest_id,
+                                "accuracy": accuracy.highest_accuracy,
+                            }
+                            if accuracy.highest_id is not None
+                            else None
+                        ),
+                        "lowestAccuracy": (
+                            {
+                                "networkId": accuracy.lowest_id,
+                                "accuracy": accuracy.lowest_accuracy,
+                            }
+                            if accuracy.lowest_id is not None
+                            else None
+                        ),
+                        "meanAccuracy": accuracy.mean,
+                        "medianAccuracy": accuracy.median,
                         "totalTrainingElapsedMillis": int(
                             total_iteration_seconds * 1000
                         ),
@@ -331,7 +403,7 @@ class BatchService:
                         "trainingYears": list(request.training_years),
                         "evaluationYears": list(request.evaluation_years),
                         "networkStructureAlgorithm": request.algorithm,
-                        "hiddenLayerCounts": sorted(hidden_layer_counts),
+                        "hiddenLayerCounts": hidden_layer_counts,
                         "updater": request.optimizer,
                         "hiddenActivation": request.hidden_activation,
                         "outputActivation": request.output_activation,
@@ -343,6 +415,67 @@ class BatchService:
                 with self._lock:
                     self._active.pop(run_id, None)
                     self._capacity.release()
+
+
+@dataclass(frozen=True, slots=True)
+class _AccuracySummary:
+    count: int
+    highest_accuracy: float | None = None
+    highest_id: str | None = None
+    lowest_accuracy: float | None = None
+    lowest_id: str | None = None
+    mean: float | None = None
+    median: float | None = None
+
+
+def _batch_accuracy(
+    management: ManagementService, run_id: str, sport: str
+) -> _AccuracySummary:
+    events = management.search(
+        correlation_id=run_id,
+        sport=sport,
+        event_types=(ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END,),
+    )
+    results: list[tuple[float, int, str]] = []
+    for event in events:
+        value = event.additional_context.get("evaluationAccuracy")
+        if value is None:
+            continue
+        iteration = event.additional_context.get("iteration")
+        network_id = event.additional_context.get("networkId")
+        if (
+            not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0 <= value <= 1
+            or not isinstance(iteration, int)
+            or not isinstance(network_id, str)
+        ):
+            raise ValidationError("invalid batch iteration accuracy event")
+        results.append((float(value), iteration, network_id))
+    if not results:
+        return _AccuracySummary(0)
+    lowest = min(results, key=lambda result: (result[0], result[1]))
+    highest = min(results, key=lambda result: (-result[0], result[1]))
+    values = [result[0] for result in results]
+    return _AccuracySummary(
+        count=len(results),
+        highest_accuracy=highest[0],
+        highest_id=highest[2],
+        lowest_accuracy=lowest[0],
+        lowest_id=lowest[2],
+        mean=statistics.fmean(values),
+        median=statistics.median(values),
+    )
+
+
+def _format_accuracy(value: float | None) -> str:
+    return f"{value * 100:.2f}%" if value is not None else "N/A (no evaluations)"
+
+
+def _format_extreme(value: float | None, network_id: str | None) -> str:
+    if network_id is None:
+        return _format_accuracy(None)
+    return f"{_format_accuracy(value)} (network {network_id})"
 
 
 def _format_metrics(

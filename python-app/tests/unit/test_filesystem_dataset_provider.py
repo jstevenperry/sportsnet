@@ -1,9 +1,11 @@
 import csv
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.domain.errors import ValidationError
+from sportsnet.domain.models import SeasonData, TournamentParticipant
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.registry import SportRegistry
@@ -46,3 +48,33 @@ def test_training_years_validate_layout_of_available_resources(tmp_path) -> None
     provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB, MLB)))
     with pytest.raises(ValidationError, match="dataset has no participant examples"):
         provider.available_training_years("NCAABB")
+
+
+def test_training_season_is_loaded_once_even_for_concurrent_requests(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def season(directory, year):
+        calls.append(("season", year))
+        return {"Alpha": SeasonData("mlb", year, "Alpha", (0.0,) * MLB.input_width)}
+
+    def participants(path, year):
+        calls.append(("participants", year))
+        return (TournamentParticipant(year, "Alpha", MLB.output_classes[0]),)
+
+    monkeypatch.setattr(
+        "sportsnet.adapters.filesystem_resources.load_mlb_season", season
+    )
+    monkeypatch.setattr(
+        "sportsnet.adapters.filesystem_resources.load_mlb_participants", participants
+    )
+    provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB, MLB)))
+    year = MLB.training_years[0]
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        datasets = list(
+            executor.map(lambda _: provider.build("mlb", (year,)), range(8))
+        )
+
+    assert calls == [("season", year), ("participants", year)]
+    assert all(dataset == datasets[0] for dataset in datasets)

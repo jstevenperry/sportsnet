@@ -2,6 +2,7 @@
 
 import csv
 import io
+import logging
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -17,6 +18,8 @@ from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class TournamentData(Protocol):
@@ -52,6 +55,7 @@ class TournamentService:
         management: ManagementService,
         plugins: Sequence[TournamentPlugin],
         distance_factor: float = 0.0,
+        allow_evaluation_years_for_prediction: bool = False,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
@@ -62,6 +66,9 @@ class TournamentService:
         self.management = management
         self.plugins = tuple(plugins)
         self.distance_factor = distance_factor
+        self.allow_evaluation_years_for_prediction = (
+            allow_evaluation_years_for_prediction
+        )
         if any(
             plugin.output_type not in {"BRACKET", "TEAM_RANKING"} for plugin in plugins
         ):
@@ -128,59 +135,29 @@ class TournamentService:
             teams = _validate_season(season, schema, year)
             aggregated = {team: 0.0 for team in teams}
             valid_models = 0
-            for model_id in model_ids:
-                try:
-                    loaded = self.models.load(model_id, schema.sport_id, schema)
-                except (NotFoundError, RepositoryError) as error:
-                    self._warn(correlation_id, schema.sport_id, model_id, str(error))
-                    continue
-                model = loaded.model
-                preprocessor = loaded.preprocessor
-                manifest = loaded.manifest
-                if (
-                    str(manifest.get("sport", "")).casefold()
-                    != schema.sport_id.casefold()
-                ):
-                    self._warn(
-                        correlation_id, schema.sport_id, model_id, "sport mismatch"
-                    )
-                    continue
-                matrix = np.asarray([teams[name].features for name in sorted(teams)])
-                prepared = preprocessor.transform(matrix.tolist())
-                predictions = np.asarray(
-                    self.backend.predict_scores(model, prepared), dtype=np.float64
+            total = len(model_ids)
+            loop_started = time.monotonic()
+            for position, model_id in enumerate(model_ids, start=1):
+                model_started = time.monotonic()
+                used = self._score_model(
+                    model_id, schema, teams, aggregated, year, correlation_id
                 )
-                expected_shape = (len(teams), schema.output_width)
-                if (
-                    predictions.shape != expected_shape
-                    or not np.isfinite(predictions).all()
-                ):
-                    self._warn(
-                        correlation_id,
-                        schema.sport_id,
-                        model_id,
-                        "invalid prediction shape or non-finite score",
-                    )
-                    continue
-                if (
-                    np.any(predictions < 0)
-                    or np.any(predictions > 1)
-                    or not np.allclose(predictions.sum(axis=1), 1.0, atol=1e-5)
-                ):
-                    self._warn(
-                        correlation_id,
-                        schema.sport_id,
-                        model_id,
-                        "predictions are not valid class probabilities",
-                    )
-                    continue
-                for index, team in enumerate(sorted(teams)):
-                    distance = sum(
-                        float(probability) * (class_index + self.distance_factor)
-                        for class_index, probability in enumerate(predictions[index])
-                    )
-                    aggregated[team] += distance
-                valid_models += 1
+                valid_models += int(used)
+                now = time.monotonic()
+                elapsed = now - loop_started
+                remaining = elapsed / position * (total - position)
+                logger.info(
+                    "Simulation %s network %d of %d (%s) %s: network elapsed %s, "
+                    "total elapsed %s, estimated remaining %s",
+                    year,
+                    position,
+                    total,
+                    model_id,
+                    "used" if used else "skipped",
+                    _format_duration(now - model_started),
+                    _format_duration(elapsed),
+                    _format_duration(remaining),
+                )
             if valid_models == 0:
                 raise ValidationError("no valid persisted models remain for simulation")
             output = _ranking_csv(aggregated)
@@ -204,6 +181,66 @@ class TournamentService:
         )
         return output
 
+    def _score_model(
+        self,
+        model_id: str,
+        schema: SportSchema,
+        teams: Mapping[str, SeasonData],
+        aggregated: dict[str, float],
+        year: int,
+        correlation_id: str,
+    ) -> bool:
+        try:
+            loaded = self.models.load(model_id, schema.sport_id, schema)
+        except (NotFoundError, RepositoryError) as error:
+            self._warn(correlation_id, schema.sport_id, model_id, str(error))
+            return False
+        model = loaded.model
+        preprocessor = loaded.preprocessor
+        manifest = loaded.manifest
+        if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
+            self._warn(correlation_id, schema.sport_id, model_id, "sport mismatch")
+            return False
+        ineligible = _year_ineligibility(
+            manifest, year, self.allow_evaluation_years_for_prediction
+        )
+        if ineligible is not None:
+            self._warn(correlation_id, schema.sport_id, model_id, ineligible)
+            return False
+        matrix = np.asarray([teams[name].features for name in sorted(teams)])
+        prepared = preprocessor.transform(matrix.tolist())
+        predictions = np.asarray(
+            self.backend.predict_scores(model, prepared), dtype=np.float64
+        )
+        expected_shape = (len(teams), schema.output_width)
+        if predictions.shape != expected_shape or not np.isfinite(predictions).all():
+            self._warn(
+                correlation_id,
+                schema.sport_id,
+                model_id,
+                "invalid prediction shape or non-finite score",
+            )
+            return False
+        if (
+            np.any(predictions < 0)
+            or np.any(predictions > 1)
+            or not np.allclose(predictions.sum(axis=1), 1.0, atol=1e-5)
+        ):
+            self._warn(
+                correlation_id,
+                schema.sport_id,
+                model_id,
+                "predictions are not valid class probabilities",
+            )
+            return False
+        for index, team in enumerate(sorted(teams)):
+            distance = sum(
+                float(probability) * (class_index + self.distance_factor)
+                for class_index, probability in enumerate(predictions[index])
+            )
+            aggregated[team] += distance
+        return True
+
     def _warn(
         self, correlation_id: str, sport: str, model_id: str, reason: str
     ) -> None:
@@ -214,6 +251,44 @@ class TournamentService:
             message="tournament model skipped",
             additional_context={"networkId": model_id, "reason": reason},
         )
+        logger.warning("Simulation skipping network %s: %s", model_id, reason)
+
+
+def _format_duration(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def _manifest_years(manifest: Mapping[str, object], key: str) -> frozenset[int] | None:
+    value = manifest.get(key)
+    if not isinstance(value, (list, tuple)):
+        return None
+    if any(not isinstance(item, int) or isinstance(item, bool) for item in value):
+        return None
+    return frozenset(value)
+
+
+def _year_ineligibility(
+    manifest: Mapping[str, object], year: int, allow_evaluation_years: bool
+) -> str | None:
+    """Return the reason a model cannot predict ``year``, or None if it can.
+
+    Mirrors the Java ``isValidYearForTournamentPrediction`` rule; missing or
+    malformed year metadata fails safe as ineligible.
+    """
+    training = _manifest_years(manifest, "trainingYears")
+    evaluation = _manifest_years(manifest, "evaluationYears")
+    if training is None or evaluation is None:
+        return "model manifest has missing or invalid training/evaluation years"
+    if training & evaluation:
+        return "training and evaluation years overlap"
+    if year in training:
+        return f"tournament year {year} is a training year"
+    if year in evaluation and not allow_evaluation_years:
+        return f"tournament year {year} is an evaluation year"
+    return None
 
 
 def _validate_season(

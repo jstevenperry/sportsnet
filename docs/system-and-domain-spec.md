@@ -756,7 +756,13 @@ distance(team, model) = Σ for i=0..6: p[i] * (i + tournamentDistanceFactor)
 ```
 
 The default factor is zero. aggregate by **summing** the scores from every
-valid requested network, preserving the legacy behavior; do not average them. A missing, invalid,
+valid requested network, preserving the legacy behavior; do not average them.
+Every requested network that passes validation MUST be run and contribute to
+every team's score; a network skipped (missing, corrupt, wrong sport, or with
+the tournament year in its training/evaluation years) contributes nothing to
+any team. Because every team is scored by the same set of valid networks, the
+summed ranking is order-equivalent to a mean ranking, but the reported score is
+the sum, not the mean. A missing, invalid,
 or ineligible model is skipped with an explicit event/result warning. If no
 valid models remain, return a documented failure, not a successful empty
 ranking.

@@ -1,4 +1,5 @@
 import logging
+import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Event
@@ -22,7 +23,7 @@ class _FakeBackend:
     train_calls: int = 0
     predicted_sizes: list[int] = field(default_factory=list)
 
-    def build(self, spec: object) -> object:
+    def build(self, spec: object, *, batch: bool = False) -> object:
         return object()
 
     def train_one_epoch(
@@ -115,9 +116,9 @@ def test_training_outcome_uses_actual_randomized_layout(
     original_build = backend.build
     layouts = []
 
-    def build(spec):
+    def build(spec, *, batch=False):
         layouts.append(spec.layout)
-        return original_build(spec)
+        return original_build(spec, batch=batch)
 
     backend.build = build
     outcome = service.train(
@@ -445,6 +446,36 @@ def test_batch_debug_does_not_duplicate_completion_summary(
     )
     assert "Evaluation confusion matrix:" in message
     assert "Training confusion matrix:" not in message
+
+
+def test_batch_reuses_datasets_and_releases_them_afterward(tmp_path: Path) -> None:
+    training, _, _ = _service(tmp_path, perfect=False)
+
+    class CountingData:
+        def __init__(self) -> None:
+            self.years: list[tuple[int, ...]] = []
+            self.refs: list[weakref.ReferenceType[TrainingDataset]] = []
+
+        def build(self, sport: str, years: tuple[int, ...]) -> TrainingDataset:
+            self.years.append(years)
+            dataset = TrackedDataset(((0.0,), (1.0,)), (0, 1))
+            self.refs.append(weakref.ref(dataset))
+            return dataset
+
+    class TrackedDataset(TrainingDataset):
+        pass
+
+    data = CountingData()
+    training.data = data
+    batch = BatchService(training=training, management=training.management)
+    batch._capacity.acquire()
+    batch._run("batch-id", _split_request(max_epochs=1), 3, Event())
+    batch.shutdown()
+
+    assert data.years == [(2020,), (2021,)]
+    assert all(ref() is None for ref in data.refs)
+    training.train(_split_request(max_epochs=1))
+    assert data.years == [(2020,), (2021,), (2020,), (2021,)]
 
 
 @pytest.mark.parametrize("threshold", [0.1, 0.5])

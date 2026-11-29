@@ -75,7 +75,7 @@ NCAABB = SportSchema(
     feature_schema_version="ncaabb-season-v1",
     feature_names=FEATURE_NAMES,
     output_classes=tuple(range(7)),
-    season_years=tuple(range(2009, 2019)) + tuple(range(2020, 2025)),
-    training_years=tuple(range(2010, 2019)) + tuple(range(2020, 2024)),
+    season_years=tuple(range(2009, 2019)) + tuple(range(2020, 2026)),
+    training_years=tuple(range(2010, 2019)) + tuple(range(2020, 2026)),
     smoothing_multiplicities=tuple(2**label for label in range(7)),
 )

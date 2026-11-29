@@ -18,6 +18,8 @@ resources. Each saved network has `<UUID>.model.keras` and `<UUID>.json` files
 under `Networks/<SPORT>` (for example, `Networks/NCAABB` or `Networks/MLB`);
 the JSON contains its descriptor and manifest. `Networks/descriptor-index.sqlite`
 provides a rebuildable search index.
+Batch requests accept up to 2,000 iterations by default. Override this limit
+with `SPORTSNET_MAX_BATCH_ITERATIONS` in the environment or `.env` file.
 When training reaches its maximum epochs without bringing training error below
 `maxNetworkError`, the server logs the final training error, target, and
 training confusion matrix at INFO. Evaluation is not run in this case.
@@ -33,6 +35,15 @@ Unmatched participants are excluded for the affected year with a warning about
 possible missing aliases or season rows. NCAA tournament inference still
 rejects incomplete joins. Missing participant
 labels and malformed or non-finite statistics remain errors.
+Training season data and participants are cached per sport and year and reloaded
+when their CSV files or the NCAA alias file change. Each batch also reuses its
+assembled training and evaluation datasets, releasing them when the batch ends.
+Tournament season loading remains separate because it validates all teams
+rather than only tournament participants.
+Batch models use TensorFlow eager execution to avoid accumulating a new compiled
+training graph for every network; this may reduce training throughput compared
+with single-model training. Training and inference use direct in-memory batches
+instead of repeatedly creating Keras data adapters.
 For each batch iteration, the server logs its position and remaining count
 before training, then its outcome, model ID, epoch count, and stop reason when
 it finishes, along with the resolved network layout, iteration elapsed time,
@@ -57,6 +68,15 @@ The summary also lists the structure algorithm, distinct hidden-layer counts
 from completed iterations, updater, hidden and output activations, L2
 regularization lambda, and learning rate. Hidden-layer counts are unavailable
 if no iteration completed; user-defined layouts determine their own counts.
+The batch summary reports highest, lowest, mean, and median evaluation accuracy
+across returned, evaluated networks, including those not saved because they missed
+the evaluation threshold. The highest and lowest include network IDs; when
+accuracies tie, the first iteration wins. Networks without evaluation metrics are
+excluded, and all four values are unavailable when there are no evaluations.
+The completion event reports `evaluatedNetworks`, `highestAccuracy` and
+`lowestAccuracy` objects containing `networkId` and `accuracy`, and
+`meanAccuracy` and `medianAccuracy`; event accuracies are fractions from 0 to 1,
+while the log displays percentages. An unsaved network ID is not a saved model.
 Routine HTTP access logs are suppressed by default. Set
 `SPORTSNET_ACCESS_LOG_LEVEL=DEBUG` in `.env` to show them at DEBUG level;
 `INFO` is the default. Endpoint warnings and errors remain enabled.
@@ -144,6 +164,11 @@ uv run python tests/integration/simulation_client.py \
 The client gets saved network IDs from `/{sport}/networks`, then posts them with
 the selected year to `/{sport}/simulations`. It prints the returned ranking CSV
 to standard output; pass `--base-url` to use a different server.
+
+A saved network is skipped (with a warning event) for a simulation when the
+tournament year is one of its training or evaluation years, or when those years
+overlap or are missing from its manifest. If no eligible network remains, the
+request fails.
 
 The batch endpoint responds with `202 Accepted` and a `batchTrainingRunId`
 after the work is accepted; training continues in the server. By default, the

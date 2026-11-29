@@ -201,6 +201,24 @@ def test_batch_trains_and_persists_each_ncaabb_network(
     assert context["outputActivation"] == sample_request["outputLayerActivation"]
     assert context["l2"] == sample_request["l2RegularizationLambda"]
     assert context["learningRate"] == sample_request["learningRuleLearningRate"]
+    accuracies = [
+        event["additionalContext"]["evaluationAccuracy"] for event in iterations
+    ]
+    assert context["evaluatedNetworks"] == 2
+    assert context["highestAccuracy"] == {
+        "networkId": iterations[accuracies.index(max(accuracies))]["additionalContext"][
+            "networkId"
+        ],
+        "accuracy": max(accuracies),
+    }
+    assert context["lowestAccuracy"] == {
+        "networkId": iterations[accuracies.index(min(accuracies))]["additionalContext"][
+            "networkId"
+        ],
+        "accuracy": min(accuracies),
+    }
+    assert context["meanAccuracy"] == pytest.approx(sum(accuracies) / 2)
+    assert context["medianAccuracy"] == pytest.approx(sum(accuracies) / 2)
 
     model_ids = {event["additionalContext"]["networkId"] for event in iterations}
     assert len(model_ids) == 2

@@ -3,7 +3,9 @@
 import logging
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Any, Protocol
@@ -38,7 +40,7 @@ class DataProvider(Protocol):
 
 
 class ModelBackend(Protocol):
-    def build(self, spec: ModelSpec) -> object: ...
+    def build(self, spec: ModelSpec, *, batch: bool = False) -> object: ...
 
     def train_one_epoch(
         self, handle: object, features: NDArray[Any], labels: NDArray[Any]
@@ -137,6 +139,26 @@ class TrainingService:
         self.models = models
         self.management = management
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
+        self._batch_datasets: ContextVar[
+            dict[tuple[str, tuple[int, ...]], TrainingDataset] | None
+        ] = ContextVar("batch_datasets", default=None)
+
+    @contextmanager
+    def batch_data(self) -> Iterator[None]:
+        token = self._batch_datasets.set({})
+        try:
+            yield
+        finally:
+            self._batch_datasets.reset(token)
+
+    def _dataset(self, sport: str, years: tuple[int, ...]) -> TrainingDataset:
+        datasets = self._batch_datasets.get()
+        if datasets is None:
+            return self.data.build(sport, years)
+        key = (sport, years)
+        if key not in datasets:
+            datasets[key] = self.data.build(sport, years)
+        return datasets[key]
 
     def train(
         self,
@@ -215,8 +237,8 @@ class TrainingService:
         cancellation: Event | None,
         batch: bool,
     ) -> TrainingOutcome:
-        training = self.data.build(schema.sport_id, request.training_years)
-        evaluation = self.data.build(schema.sport_id, request.evaluation_years)
+        training = self._dataset(schema.sport_id, request.training_years)
+        evaluation = self._dataset(schema.sport_id, request.evaluation_years)
         train_x, train_y = _validate_dataset(training, schema, "training")
         eval_x, eval_y = _validate_dataset(evaluation, schema, "evaluation")
         class_indexes = {
@@ -246,7 +268,7 @@ class TrainingService:
             l2=request.l2,
             seed=request.seed,
         )
-        handle = self.backend.build(spec)
+        handle = self.backend.build(spec, batch=batch)
         rng = np.random.default_rng(request.seed)
         metrics: ClassificationMetrics | None = None
         training_error = 1.0
