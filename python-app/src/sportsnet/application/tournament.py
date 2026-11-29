@@ -52,6 +52,7 @@ class TournamentService:
         management: ManagementService,
         plugins: Sequence[TournamentPlugin],
         distance_factor: float = 0.0,
+        allow_evaluation_years_for_prediction: bool = False,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
@@ -62,6 +63,9 @@ class TournamentService:
         self.management = management
         self.plugins = tuple(plugins)
         self.distance_factor = distance_factor
+        self.allow_evaluation_years_for_prediction = (
+            allow_evaluation_years_for_prediction
+        )
         if any(
             plugin.output_type not in {"BRACKET", "TEAM_RANKING"} for plugin in plugins
         ):
@@ -145,6 +149,12 @@ class TournamentService:
                         correlation_id, schema.sport_id, model_id, "sport mismatch"
                     )
                     continue
+                ineligible = _year_ineligibility(
+                    manifest, year, self.allow_evaluation_years_for_prediction
+                )
+                if ineligible is not None:
+                    self._warn(correlation_id, schema.sport_id, model_id, ineligible)
+                    continue
                 matrix = np.asarray([teams[name].features for name in sorted(teams)])
                 prepared = preprocessor.transform(matrix.tolist())
                 predictions = np.asarray(
@@ -214,6 +224,36 @@ class TournamentService:
             message="tournament model skipped",
             additional_context={"networkId": model_id, "reason": reason},
         )
+
+
+def _manifest_years(manifest: Mapping[str, object], key: str) -> frozenset[int] | None:
+    value = manifest.get(key)
+    if not isinstance(value, (list, tuple)):
+        return None
+    if any(not isinstance(item, int) or isinstance(item, bool) for item in value):
+        return None
+    return frozenset(value)
+
+
+def _year_ineligibility(
+    manifest: Mapping[str, object], year: int, allow_evaluation_years: bool
+) -> str | None:
+    """Return the reason a model cannot predict ``year``, or None if it can.
+
+    Mirrors the Java ``isValidYearForTournamentPrediction`` rule; missing or
+    malformed year metadata fails safe as ineligible.
+    """
+    training = _manifest_years(manifest, "trainingYears")
+    evaluation = _manifest_years(manifest, "evaluationYears")
+    if training is None or evaluation is None:
+        return "model manifest has missing or invalid training/evaluation years"
+    if training & evaluation:
+        return "training and evaluation years overlap"
+    if year in training:
+        return f"tournament year {year} is a training year"
+    if year in evaluation and not allow_evaluation_years:
+        return f"tournament year {year} is an evaluation year"
+    return None
 
 
 def _validate_season(

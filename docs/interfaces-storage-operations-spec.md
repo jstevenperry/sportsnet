@@ -47,6 +47,11 @@ The simulation request is exactly `{ "networkIds": [UUID, ...],
 format is determined by the selected plugin and SHOULD be identified by
 `Content-Type` or a documented response header in the replacement.
 
+Networks whose training or evaluation years include `tournamentYear` (or whose
+year sets overlap or are missing) MUST be skipped with a warning event and
+contribute nothing to the result; evaluation years are permitted only when
+`allow.evaluation.years.for.prediction` is enabled. If no eligible network
+remains the request fails.
 ### 1.3 MLB routes
 
 The current MLB controller uses the same generic service operations under

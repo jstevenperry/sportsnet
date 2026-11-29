@@ -728,7 +728,13 @@ generic service code.
 Tournament orchestration loads only persisted model IDs, validates sport and
 year eligibility, applies each model's fitted preprocessor, checks finite
 output shape/class order, and emits explicit warnings/events for skipped
-corrupt, unknown, or ineligible models. Deduplicate requested IDs before
+corrupt, unknown, or ineligible models. Year eligibility mirrors the legacy
+`isValidYearForTournamentPrediction`: a model MUST be skipped (warning event,
+no inference) if the tournament year is in its manifest `trainingYears`, if its
+training and evaluation years overlap, or, unless
+`allow.evaluation.years.for.prediction` is enabled (default `false`), if the
+tournament year is in its `evaluationYears`. Missing or malformed year metadata
+MUST be treated as ineligible. Deduplicate requested IDs before
 aggregation; repeated IDs MUST NOT multiply scores. If no valid model remains,
 return an explicit failure, not an empty successful ranking.
 

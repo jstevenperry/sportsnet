@@ -28,12 +28,16 @@ class _Data:
 class _Models:
     def __init__(self) -> None:
         self.calls = 0
+        self.years: dict[str, dict[str, object]] = {}
 
     def load(self, model_id: str, sport: str, schema: SportSchema):
         self.calls += 1
+        years = self.years.get(
+            model_id, {"trainingYears": [2020], "evaluationYears": [2021]}
+        )
         return SimpleNamespace(
             descriptor={"networkId": model_id},
-            manifest={"sport": sport},
+            manifest={"sport": sport, **years},
             model=object(),
             preprocessor=SimpleNamespace(transform=lambda rows: np.asarray(rows)),
         )
@@ -88,3 +92,54 @@ def test_tournament_rejects_missing_plugin_before_model_inference(
     with pytest.raises(ValidationError, match="plugin"):
         service.run("synthetic", {"networkIds": ["model-a"], "tournamentYear": 2020})
     assert models.calls == 0
+
+
+def _run_with_years(tmp_path: Path, years: dict[str, dict[str, object]]):
+    service, _, models = _service(tmp_path)
+    models.years = years
+    return service, service.run(
+        "synthetic",
+        {"networkIds": list(years) + ["ok"], "tournamentYear": 2024},
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"trainingYears": [2024], "evaluationYears": [2021]},
+        {"trainingYears": [2020], "evaluationYears": [2024]},
+        {"trainingYears": [2020], "evaluationYears": [2020]},
+        {"trainingYears": [2020]},
+        {"trainingYears": "2020", "evaluationYears": [2021]},
+    ],
+)
+def test_tournament_skips_models_using_the_tournament_year(
+    tmp_path: Path, bad: dict[str, object]
+) -> None:
+    _, result = _run_with_years(tmp_path, {"bad": bad})
+    # Only "ok" contributes: one model's score, not two.
+    assert result == (
+        'Rank,Team Name,Tournament Score\n1,"Beta, Club",2.0000\n2,Alpha,0.0000\n'
+    )
+
+
+def test_tournament_fails_when_every_model_uses_the_tournament_year(
+    tmp_path: Path,
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {"a": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    with pytest.raises(ValidationError, match="no valid"):
+        service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
+
+
+def test_tournament_can_allow_evaluation_year_prediction(tmp_path: Path) -> None:
+    service, _, models = _service(tmp_path)
+    service.allow_evaluation_years_for_prediction = True
+    models.years = {
+        "eval": {"trainingYears": [2020], "evaluationYears": [2024]},
+        "train": {"trainingYears": [2024], "evaluationYears": [2021]},
+    }
+    result = service.run(
+        "synthetic", {"networkIds": ["eval", "train"], "tournamentYear": 2024}
+    )
+    assert "2.0000" in result

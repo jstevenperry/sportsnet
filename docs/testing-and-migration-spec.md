@@ -179,7 +179,9 @@ Use fake repositories and a fake backend to cover:
   cancellation during or before the next iteration, deterministic results despite completion
   order, and parent/per-iteration correlation IDs;
 - tournament scoring of multiple valid models, filtering of ineligible or
-  corrupt models, duplicate-ID behavior, stable ranking, and no data races;
+  corrupt models (including models whose training or evaluation years contain
+  the tournament year, overlapping year sets, and missing year metadata, plus
+  the evaluation-year allow switch), duplicate-ID behavior, stable ranking, and no data races;
 - invalid tournament-data row widths, required values, or team joins
   fail the request before any model prediction; no partial ranking or bracket
   output is returned, and a correlated failure event is recorded;

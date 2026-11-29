@@ -39,7 +39,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         feature_schema_version="synthetic-e2e-v1",
         feature_names=("left", "right"),
         output_classes=(0, 1),
-        season_years=(2020, 2021),
+        season_years=(2020, 2021, 2022),
         training_years=(2020, 2021),
     )
     registry = SportRegistry((schema,))
@@ -70,7 +70,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         backend=backend,
         management=management,
         plugins=(
-            TournamentPlugin("synthetic", 2021, "Synthetic ranking", "TEAM_RANKING"),
+            TournamentPlugin("synthetic", 2022, "Synthetic ranking", "TEAM_RANKING"),
         ),
     )
     dependencies = ApplicationDependencies(
@@ -105,7 +105,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         descriptor = response.json()
         simulation = client.post(
             "/synthetic/simulations",
-            json={"networkIds": [descriptor["networkId"]], "tournamentYear": 2021},
+            json={"networkIds": [descriptor["networkId"]], "tournamentYear": 2022},
         )
     assert response.status_code == 200
     assert descriptor["networkSaved"] is True
