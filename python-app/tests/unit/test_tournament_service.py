@@ -143,3 +143,28 @@ def test_tournament_can_allow_evaluation_year_prediction(tmp_path: Path) -> None
         "synthetic", {"networkIds": ["eval", "train"], "tournamentYear": 2024}
     )
     assert "2.0000" in result
+
+
+def test_tournament_logs_progress_and_year_skips(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {"a-bad": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        service.run(
+            "synthetic", {"networkIds": ["a-bad", "b-ok"], "tournamentYear": 2024}
+        )
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("a-bad" in m and "is a training year" in m for m in messages)
+    assert any(
+        "network 1 of 2" in m and "skipped" in m and "estimated remaining 00:00:00" in m
+        for m in messages
+    )
+    assert any("network 2 of 2" in m and "used" in m for m in messages)
+
+
+def test_format_duration() -> None:
+    from sportsnet.application.tournament import _format_duration
+
+    assert _format_duration(3725.4) == "01:02:05"
+    assert _format_duration(-1) == "00:00:00"
