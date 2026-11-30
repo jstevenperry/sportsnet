@@ -368,7 +368,21 @@ deadline in seconds, and `--poll-interval` controls event checks while waiting.
 Use `--port` to set the server port separately; it overrides any port in
 `--base-url`. Adjust the sample request for the intended workload.
 
-Both clients default to `http://127.0.0.1:8287`; pass `--base-url` to target
+To see how saved networks are distributed across years (for example, to find
+gaps to train more networks for), run the summary client:
+
+```sh
+uv run python tests/integration/network_summary_client.py --sport ncaabb
+```
+
+It calls `GET /{sport}/networks/summary` and prints the total number of
+networks, the number of networks per training year and per evaluation year, and
+the number of networks per *exact* collection of training years and of
+evaluation years (`[2016, 2017, 2022]` and `[2016, 2017, 2022, 2023]` are
+counted separately). Use `--json` for the raw response, and `--base-url`,
+`--port` and `--timeout` as with the other clients.
+
+Both training clients default to `http://127.0.0.1:8287`; pass `--base-url` to target
 another server. Both support `--training-years` and `--evaluation-years`
 overrides. The year fields accept either JSON integer arrays or
 comma-separated strings. To try several training years, for example:

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from sportsnet.api.common import unknown_query_parameters
 from sportsnet.application.dependencies import ApplicationDependencies
+from sportsnet.application.network_summary import summarize_networks
 from sportsnet.application.training import TrainingRequest
 from sportsnet.config import AppSettings
 from sportsnet.domain.errors import NotFoundError, ValidationError
@@ -104,6 +105,15 @@ def create_sport_router(
     @router.get("/networks", dependencies=[Depends(unknown_query_parameters(set()))])
     def list_networks() -> tuple[Mapping[str, object], ...]:
         return dependencies.models.list_descriptors(sport_id)
+
+    # Declared before /networks/{network_id} so "summary" is not parsed as a UUID.
+    @router.get(
+        "/networks/summary", dependencies=[Depends(unknown_query_parameters(set()))]
+    )
+    def summarize_saved_networks() -> dict[str, object]:
+        return summarize_networks(
+            sport_id, dependencies.models.list_descriptors(sport_id)
+        )
 
     @router.get(
         "/networks/{network_id}",

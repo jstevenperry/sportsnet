@@ -675,6 +675,7 @@ serialize domain dataclasses or NumPy arrays implicitly.
 | Method and path | Contract |
 |---|---|
 | `GET /ncaabb/networks` | `200`, persisted descriptor metadata only; deterministic order. |
+| `GET /ncaabb/networks/summary` | `200`; counts of persisted networks overall, per single training/evaluation year, and per exact training/evaluation year set (computed from descriptors by `application/network_summary.py`). Route is declared before `/networks/{networkId}`. |
 | `GET /ncaabb/networks/{networkId}` | UUID validation; persisted lookup only; unknown ID returns the legacy empty optional with `200`. |
 | `POST /ncaabb/networks` | Synchronous bounded training; `200` with a persisted trained descriptor, or an unsaved training report (`networkSaved: false`, with every training-data metric and confusion matrix and, when the evaluation phase ran, every evaluation-data metric and confusion matrix) if training completes without meeting persistence criteria. The latter is not an error and does not retain a model. |
 | `POST /ncaabb/networks/batch` | Bounded async acceptance; `202` with job/correlation ID assigned before queueing. |
@@ -683,6 +684,7 @@ serialize domain dataclasses or NumPy arrays implicitly.
 | `GET /ncaabb/trainingYears` | Usable labeled years from the NCAA participant manifest with matching season data. |
 | `GET /ncaabb/evaluate/networks/{networkId}/{evaluationYear}` | Persisted model evaluation with saved training preprocessor. |
 | `GET /mlb/networks` | `200`, persisted descriptor metadata only. |
+| `GET /mlb/networks/summary` | `200`; counts of persisted networks overall, per single training/evaluation year, and per exact training/evaluation year set (computed from descriptors by `application/network_summary.py`). Route is declared before `/networks/{networkId}`. |
 | `GET /mlb/networks/{networkId}` | Persisted lookup only; unknown ID returns the legacy empty optional with `200`. |
 | `POST /mlb/networks` | Synchronous bounded training; `200` with a persisted descriptor or the unsaved training report if completed below threshold. Persist only qualifying results. |
 | `POST /mlb/networks/batch` | Bounded async acceptance; `202` and assigned job/correlation ID. |
