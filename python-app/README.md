@@ -1,7 +1,24 @@
 # Sportsnet Python
 
-Combined NCAA basketball and MLB API backed by FastAPI and Keras. Run all
-commands from `python-app/`. Python 3.12 and `uv` are required.
+A FastAPI service that trains neural networks (Keras) on team season statistics
+and uses them to predict how far each team will go in a tournament. It supports
+NCAA basketball (`ncaabb`) and MLB (`mlb`). This is the Python port of the
+original Java application.
+
+Run all commands from `python-app/`. Python 3.12 and `uv` are required.
+
+## Contents
+
+- [Install and run](#install-and-run)
+- [Configuration](#configuration)
+- [Concepts](#concepts)
+  - [How a network is trained](#how-a-network-is-trained)
+  - [Batch training](#batch-training)
+  - [Tournament simulations](#tournament-simulations)
+- [Data handling notes](#data-handling-notes)
+- [Server logging](#server-logging)
+- [Checks](#checks)
+- [Live training requests](#live-training-requests)
 
 ## Install and run
 
@@ -10,76 +27,232 @@ uv sync --frozen --extra dev
 uv run sportsnet
 ```
 
-The server listens on `127.0.0.1:8287`. Configure runtime paths and limits
-with `SPORTSNET_` environment variables; for example,
-`SPORTSNET_RESOURCE_ROOT` and `SPORTSNET_EVENT_DATABASE`. Models are stored in
-`Networks` under the resource root, alongside the season and participant CSV
-resources. Each saved network has `<UUID>.model.keras` and `<UUID>.json` files
-under `Networks/<SPORT>` (for example, `Networks/NCAABB` or `Networks/MLB`);
-the JSON contains its descriptor and manifest. `Networks/descriptor-index.sqlite`
-provides a rebuildable search index.
-Batch requests accept up to 2,000 iterations by default. Override this limit
-with `SPORTSNET_MAX_BATCH_ITERATIONS` in the environment or `.env` file.
-When training reaches its maximum epochs without bringing training error below
-`maxNetworkError`, the server logs the final training error, target, and
-training confusion matrix at INFO. Evaluation is not run in this case.
-Each batch iteration logs the outcome and evaluation metrics and confusion
-matrix at INFO when evaluation ran; otherwise it logs training metrics and the
-training confusion matrix. Set `SPORTSNET_TRAINING_LOG_LEVEL=DEBUG` in `.env`
-for progress at the configured training reporting intervals and detailed
-single-network completion summaries. The setting accepts `INFO` (the default)
-or `DEBUG`.
-Blank numeric season statistics are filled with zero for NCAA and MLB.
-NCAA training and evaluation use only each year's tournament participants.
-Unmatched participants are excluded for the affected year with a warning about
-possible missing aliases or season rows. NCAA tournament inference still
-rejects incomplete joins. Missing participant
-labels and malformed or non-finite statistics remain errors.
-Training season data and participants are cached per sport and year and reloaded
-when their CSV files or the NCAA alias file change. Each batch also reuses its
-assembled training and evaluation datasets, releasing them when the batch ends.
-Tournament season loading remains separate because it validates all teams
-rather than only tournament participants.
-Batch models use TensorFlow eager execution to avoid accumulating a new compiled
-training graph for every network; this may reduce training throughput compared
-with single-model training. Training and inference use direct in-memory batches
-instead of repeatedly creating Keras data adapters.
-For each batch iteration, the server logs its position and remaining count
-before training, then its outcome, model ID, epoch count, and stop reason when
-it finishes, along with the resolved network layout, iteration elapsed time,
-and cumulative training time. Both times include data loading, evaluation,
-and model persistence where applicable; cumulative time sums attempted
-iteration durations and excludes time spent waiting in the batch queue. The
-iteration completion log includes the metrics and matrices. At the end, the
-server logs a multiline batch summary and records the counts in the batch
-completion event. `trained` counts returned results that reached the training error
-target, including saved networks and those rejected by evaluation.
-`training_target_not_met` counts networks that reached the epoch limit without
-meeting the target; it does not mean they can never be trained.
-`evaluation_below_threshold` counts trained networks not saved because their
-evaluation accuracy was below the threshold. The summary also reports saved,
-failed, and cancelled counts, requested and started iterations, iterations
-not started, training and evaluation years, cumulative training time, and
-average time per started iteration. The average includes failed and cancelled
-attempts and is unavailable if no iteration started. Cancellation is counted even when
-detected before an iteration starts. An error after a training result is
-returned may count as a failure as well as a trained or saved result.
-The summary also lists the structure algorithm, distinct hidden-layer counts
-from completed iterations, updater, hidden and output activations, L2
-regularization lambda, and learning rate. Hidden-layer counts are unavailable
-if no iteration completed; user-defined layouts determine their own counts.
-The batch summary reports highest, lowest, mean, and median evaluation accuracy
-across returned, evaluated networks, including those not saved because they missed
-the evaluation threshold. The highest and lowest include network IDs; when
-accuracies tie, the first iteration wins. Networks without evaluation metrics are
-excluded, and all four values are unavailable when there are no evaluations.
-The completion event reports `evaluatedNetworks`, `highestAccuracy` and
-`lowestAccuracy` objects containing `networkId` and `accuracy`, and
-`meanAccuracy` and `medianAccuracy`; event accuracies are fractions from 0 to 1,
-while the log displays percentages. An unsaved network ID is not a saved model.
-Routine HTTP access logs are suppressed by default. Set
-`SPORTSNET_ACCESS_LOG_LEVEL=DEBUG` in `.env` to show them at DEBUG level;
-`INFO` is the default. Endpoint warnings and errors remain enabled.
+The server listens on `127.0.0.1:8287`.
+
+## Configuration
+
+Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
+`.env` file).
+
+| Variable | Purpose |
+| --- | --- |
+| `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
+| `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database. |
+| `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 2,000). |
+| `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; `DEBUG` adds progress at the training reporting intervals and detailed single-network summaries. |
+| `SPORTSNET_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
+
+**Saved networks.** Each saved network is two files under
+`Networks/<SPORT>` in the resource root (for example `Networks/NCAABB` or
+`Networks/MLB`):
+
+- `<UUID>.model.keras`: the trained Keras model.
+- `<UUID>.json`: its descriptor and manifest (settings, metrics, and the
+  training and evaluation years).
+
+`Networks/descriptor-index.sqlite` is a rebuildable search index over these
+files.
+
+## Concepts
+
+### How a network is trained
+
+A network is a classifier. Its inputs are one team's season statistics for one
+year, and its outputs are probabilities over a fixed set of classes that
+describe how far the team went in the tournament (seven classes for NCAA
+basketball, six for MLB). Training teaches the network to predict that outcome
+from the statistics.
+
+Every request names two disjoint sets of years:
+
+- **Training years**: labeled seasons the network learns from.
+- **Evaluation years**: labeled seasons held back to measure how well the
+  finished network generalizes. They are never read during training.
+
+Training works like this:
+
+1. The data for the training years is loaded and normalized (the fitted
+   normalization is saved with the network).
+2. A layout is chosen (`networkStructureAlgorithm`, see
+   [Network layout](#live-training-requests)) and the network is trained for
+   up to `maxNumberOfTrainingEpochs` epochs.
+3. Every `networkEvaluationIndex` epochs the network is scored on the training
+   data. Training stops early once the training error is below
+   `maxNetworkError`.
+4. Only if training reached that target, the network is scored once on the
+   evaluation years.
+5. The network is saved only if its evaluation accuracy (as a percentage) is at
+   least `networkPerformanceThreshold`. Otherwise it is discarded.
+
+A network that cannot reach the training error target, or that trains well but
+evaluates poorly (overfitting), is therefore never persisted. Only networks that
+pass both gates become candidates for simulations.
+
+### Batch training
+
+Network quality depends heavily on random initial weights, so one training run
+is a poor guide. **Batch mode** trains many networks with the same settings and
+keeps only the good ones. This is the normal way to build the pool of networks
+used for tournament simulations.
+
+`POST /{sport}/networks/batch` accepts the same fields as a single training
+request plus `numberOfBatchIterations`:
+
+```json
+{
+  "yearsToTrainNetwork": [2011, 2012, 2013],
+  "yearsToEvaluateNetwork": [2010],
+  "numberOfBatchIterations": 900,
+  "networkStructureAlgorithm": "TAPERED_TREE",
+  "numberOfHiddenLayers": 7,
+  "maxNumberOfTrainingEpochs": 1000,
+  "maxNetworkError": 0.10,
+  "networkPerformanceThreshold": 50,
+  "seed": 17
+}
+```
+
+(See `tests/integration/requests/` for complete requests.) The server replies
+`202 Accepted` with a `batchTrainingRunId` and keeps working in the background.
+Progress and the final summary are logged by the server and recorded as
+management events, which can be polled for completion.
+
+How a batch behaves:
+
+- **Independent iterations.** Each iteration trains one network exactly as a
+  single request would, with its own seed (the request seed offset by the
+  iteration number). Each one may be saved, rejected by evaluation, or fail to
+  reach the training target.
+- **Only survivors are kept.** Networks are saved as soon as they pass the
+  evaluation threshold, so a batch can stop or be cancelled without losing the
+  networks already saved.
+- **Constant memory.** Training and evaluation datasets and the season data are
+  loaded once per batch and reused. Nothing about an iteration (the model,
+  results, metrics) is retained once it finishes, so batches of hundreds or
+  thousands of iterations do not grow in memory.
+- **Run-level statistics.** At the end the server reports counts (saved,
+  trained but rejected by evaluation, target not met, failed, cancelled),
+  timings, the settings used, and the highest, lowest, mean, and median
+  evaluation accuracy across evaluated networks (see
+  [Server logging](#server-logging)).
+
+Typical workflow: choose training and evaluation years, run a batch, check the
+summary, and repeat with different years or layouts to broaden the pool.
+Remember that a saved network can only be used to simulate tournament years
+that are not among its own training or evaluation years.
+
+### Tournament simulations
+
+A simulation uses saved networks as an **ensemble** to rank the teams in a
+tournament year. Request it with `POST /{sport}/simulations` and a body of
+`{"networkIds": [...], "tournamentYear": <year>}`. The year must be one listed
+by `GET /{sport}/tournamentYears` (each year has a tournament plugin that owns
+the scoring and the output format). The tournament season data for that year
+must be available and complete.
+
+The server works through these steps:
+
+1. **Filter networks up front.** Each requested network's `<id>.json` metadata
+   is read, without loading the model, and the network is dropped (with a
+   logged warning) if:
+   - the tournament year is one of its training years or evaluation years
+     (using a network on data it has seen would not be a fair prediction),
+   - its training and evaluation years overlap or are missing, or
+   - the metadata is missing or corrupt, or the sport does not match.
+
+   If no network remains, the request fails with a "no valid networks
+   available" message.
+2. **Score each remaining network.** The network is loaded, the tournament
+   year's team statistics are normalized with the network's own saved
+   normalization, and it predicts class probabilities for every team. A team's
+   distance score from one network is the sum over classes of
+   `probability x (class index + tournamentDistanceFactor)`, so networks that
+   expect a deeper tournament run produce higher scores.
+3. **Combine.** Each team's score is the **sum** of its distance scores across
+   all networks that were used, as in the original Java application.
+   Because every team is scored by the same networks, summing and averaging
+   rank the teams identically; only the reported number differs. Networks that
+   were skipped contribute nothing.
+4. **Render.** The plugin formats the result. The NCAA 2024 plugin returns a
+   CSV ranking with the header `Rank,Team Name,Tournament Score`, highest score
+   first.
+
+Requested network IDs are de-duplicated, so a repeated ID is only counted once.
+While the run progresses, the server logs one line per network with that
+network's elapsed time, the total elapsed time, and an estimate of the time
+remaining (all as `HH:MM:SS`), and it records start, end, and any skip or
+failure as management events. See
+[Live training requests](#live-training-requests) for a ready-made client.
+
+## Data handling notes
+
+- Blank numeric season statistics are filled with zero for NCAA and MLB.
+- NCAA training and evaluation use only each year's tournament participants.
+  Unmatched participants are excluded for the affected year with a warning
+  about possible missing aliases or season rows. NCAA tournament inference
+  still rejects incomplete joins. Missing participant labels and malformed or
+  non-finite statistics remain errors.
+- Training season data and participants are cached per sport and year and
+  reloaded when their CSV files or the NCAA alias file change. Each batch also
+  reuses its assembled training and evaluation datasets, releasing them when
+  the batch ends. Tournament season loading remains separate because it
+  validates all teams rather than only tournament participants.
+- Batch models use TensorFlow eager execution to avoid accumulating a new
+  compiled training graph for every network; this may reduce training
+  throughput compared with single-model training. Training and inference use
+  direct in-memory batches instead of repeatedly creating Keras data adapters.
+
+## Server logging
+
+**Training.** When training reaches its maximum epochs without bringing
+training error below `maxNetworkError`, the server logs the final training
+error, target, and training confusion matrix at INFO; evaluation is not run in
+this case. Each batch iteration logs the outcome and the evaluation metrics and
+confusion matrix at INFO when evaluation ran; otherwise it logs training
+metrics and the training confusion matrix.
+
+**Batch iterations.** For each iteration the server logs its position and
+remaining count before training, then its outcome, model ID, epoch count, and
+stop reason when it finishes, along with the resolved network layout, the
+iteration elapsed time, and the cumulative training time. Both times include
+data loading, evaluation, and model persistence where applicable; cumulative
+time sums attempted iteration durations and excludes time spent waiting in the
+batch queue.
+
+**Batch summary.** At the end the server logs a multiline summary and records
+the counts in the batch completion event:
+
+- `trained` counts returned results that reached the training error target,
+  including saved networks and those rejected by evaluation.
+- `training_target_not_met` counts networks that reached the epoch limit
+  without meeting the target; it does not mean they can never be trained.
+- `evaluation_below_threshold` counts trained networks not saved because their
+  evaluation accuracy was below the threshold.
+- Saved, failed, and cancelled counts, requested and started iterations,
+  iterations not started, training and evaluation years, cumulative training
+  time, and average time per started iteration. The average includes failed and
+  cancelled attempts and is unavailable if no iteration started. Cancellation
+  is counted even when detected before an iteration starts. An error after a
+  training result is returned may count as a failure as well as a trained or
+  saved result.
+- The structure algorithm, distinct hidden-layer counts from completed
+  iterations, updater, hidden and output activations, L2 regularization lambda,
+  and learning rate. Hidden-layer counts are unavailable if no iteration
+  completed; user-defined layouts determine their own counts.
+
+**Accuracy statistics.** The summary reports highest, lowest, mean, and median
+evaluation accuracy across returned, evaluated networks, including those not
+saved because they missed the evaluation threshold. The highest and lowest
+include network IDs; when accuracies tie, the first iteration wins. Networks
+without evaluation metrics are excluded, and all four values are unavailable
+when there are no evaluations. The completion event reports `evaluatedNetworks`,
+`highestAccuracy` and `lowestAccuracy` objects containing `networkId` and
+`accuracy`, and `meanAccuracy` and `medianAccuracy`; event accuracies are
+fractions from 0 to 1, while the log displays percentages. An unsaved network
+ID is not a saved model.
+
+**Simulations.** See [Tournament simulations](#tournament-simulations): skipped
+networks are logged first, then one progress line per network.
 
 ## Checks
 
