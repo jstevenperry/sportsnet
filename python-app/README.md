@@ -196,7 +196,12 @@ failure as management events. See
   reloaded when their CSV files or the NCAA alias file change. Each batch also
   reuses its assembled training and evaluation datasets, releasing them when
   the batch ends. Tournament season loading remains separate because it
-  validates all teams rather than only tournament participants.
+  validates all teams rather than only tournament participants; it is also
+  cached per sport and year (invalidated when its CSV or alias files change),
+  and each simulation builds its feature matrix once for all networks.
+- Saved networks are loaded for inference with `compile=False`. Keras's default
+  (`compile=True`) rebuilds the optimizer on every load and leaks memory, which
+  made back-to-back simulations grow steadily.
 - Batch models use TensorFlow eager execution to avoid accumulating a new
   compiled training graph for every network; this may reduce training
   throughput compared with single-model training. Training and inference use

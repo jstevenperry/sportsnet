@@ -962,3 +962,13 @@ The application is complete only when:
   are demonstrated in a clean environment;
 - the locked install and documented commands work without production data,
   credentials, or external services.
+
+### Simulation memory behavior
+
+- Saved models MUST be loaded with `compile=False`; they are used only for
+  inference, and Keras's default optimizer rebuild leaks memory on every load.
+- Tournament season data MUST be cached per (sport, year) and invalidated when
+  its source files change. A simulation MUST build the team feature matrix once
+  and reuse it for every network.
+- Back-to-back simulations MUST NOT grow process memory unboundedly
+  (`tests/keras/test_simulation_memory.py`).

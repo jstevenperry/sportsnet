@@ -40,6 +40,11 @@ class FilesystemDatasetProvider:
             ],
         ] = {}
         self._training_seasons_lock = Lock()
+        self._tournament_seasons: dict[
+            tuple[str, int],
+            tuple[tuple[tuple[int, int, int] | None, ...], Mapping[str, SeasonData]],
+        ] = {}
+        self._tournament_seasons_lock = Lock()
 
     def build(self, sport: str, years: tuple[int, ...]) -> TrainingDataset:
         schema = self.registry.get(sport)
@@ -169,17 +174,47 @@ class FilesystemDatasetProvider:
         sport_root = self._sport_root(schema)
         directory = sport_root / "data" / str(year)
         self._assert_beneath_root(directory)
-        if schema.sport_id.casefold() == "ncaabb":
-            alias_path = sport_root / "data" / "SeasonData-Alias.csv"
+        key = (schema.sport_id.casefold(), year)
+        alias_path = sport_root / "data" / "SeasonData-Alias.csv"
+        if key[0] == "ncaabb":
             if not alias_path.is_file() and self.require_ncaabb_alias_file:
                 raise ValidationError(
                     f"required alias file is missing: {alias_path.name}"
                 )
-            aliases = load_aliases(alias_path) if alias_path.is_file() else None
-            return load_ncaabb_season(directory, year, aliases)
-        if schema.sport_id.casefold() == "mlb":
-            return load_mlb_season(directory, year)
-        raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
+            paths = (
+                alias_path,
+                *(
+                    directory / name
+                    for name in (
+                        "BasicSeasonData.csv",
+                        "OpponentSeasonData.csv",
+                        "AdvancedSeasonData.csv",
+                        "AdvancedOpponentSeasonData.csv",
+                    )
+                ),
+            )
+        elif key[0] == "mlb":
+            paths = tuple(
+                directory / f"{year}-Team-{kind}.csv"
+                for kind in ("Batting", "Pitching", "Fielding")
+            )
+        else:
+            raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
+        with self._tournament_seasons_lock:
+            signature = _file_signature(paths)
+            cached = self._tournament_seasons.get(key)
+            if cached is not None and cached[0] == signature:
+                return cached[1]
+            if key[0] == "ncaabb":
+                aliases = load_aliases(alias_path) if alias_path.is_file() else None
+                season = load_ncaabb_season(directory, year, aliases)
+            else:
+                season = load_mlb_season(directory, year)
+            if signature == _file_signature(paths):
+                self._tournament_seasons[key] = (signature, season)
+            else:
+                self._tournament_seasons.pop(key, None)
+            return season
 
     def _sport_root(self, schema: SportSchema) -> Path:
         root = self.resource_root / schema.sport_id.upper()

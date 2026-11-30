@@ -78,3 +78,38 @@ def test_training_season_is_loaded_once_even_for_concurrent_requests(
 
     assert calls == [("season", year), ("participants", year)]
     assert all(dataset == datasets[0] for dataset in datasets)
+
+
+def test_tournament_season_is_cached_and_reloaded_when_files_change(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    year = MLB.season_years[-1]
+    directory = tmp_path / "MLB" / "data" / str(year)
+    files = [
+        directory / f"{year}-Team-{kind}.csv"
+        for kind in ("Batting", "Pitching", "Fielding")
+    ]
+    for path in files:
+        _write(path, [["a"]])
+
+    def season(directory, year):
+        calls.append(year)
+        return {"Alpha": SeasonData("mlb", year, "Alpha", (0.0,) * MLB.input_width)}
+
+    monkeypatch.setattr(
+        "sportsnet.adapters.filesystem_resources.load_mlb_season", season
+    )
+    provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB, MLB)))
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(
+            executor.map(
+                lambda _: provider.load_tournament_season("mlb", year), range(8)
+            )
+        )
+    assert calls == [year]
+    assert all(result is results[0] for result in results)
+
+    _write(files[0], [["a"], ["changed"]])
+    assert provider.load_tournament_season("mlb", year) is not results[0]
+    assert calls == [year, year]

@@ -174,6 +174,7 @@ def create_application() -> FastAPI:
         backend=backend,
         management=management,
         plugins=(
+            TournamentPlugin("NCAABB", 2023, "2022-23 (Ranking)", "TEAM_RANKING"),
             TournamentPlugin("NCAABB", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
             TournamentPlugin("NCAABB", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
             TournamentPlugin("mlb", 2009, "2009 (TEAM_RANKING)", "TEAM_RANKING"),

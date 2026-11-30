@@ -246,3 +246,49 @@ def test_repeated_training_and_inference_do_not_accumulate_mach_ports() -> None:
         text=True,
         timeout=120,
     )
+
+
+def test_loaded_models_are_not_compiled(tmp_path: Path) -> None:
+    backend = KerasBackend()
+    spec = _spec()
+    path = tmp_path / "model.keras"
+    backend.save(backend.build(spec), path)
+    loaded = backend.load(path, spec)
+    assert loaded.model.compiled is False  # type: ignore[attr-defined]
+
+
+def test_repeated_model_loads_do_not_grow_memory(tmp_path: Path) -> None:
+    program = textwrap.dedent(
+        f"""
+        import gc, os, subprocess
+        from pathlib import Path
+        from sportsnet.adapters.keras_backend import KerasBackend
+        from sportsnet.domain.models import ModelSpec
+
+        def rss_mib():
+            out = subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())])
+            return int(out) / 1024
+
+        spec = ModelSpec((40, 64, 32, 7), tuple(range(7)), "RELU", "SOFTMAX",
+                         "SPARSE_MCXENT", "ADAM", "XAVIER_UNIFORM", 0.01, 0.0, 1)
+        backend = KerasBackend()
+        path = Path({str(tmp_path / "model.keras")!r})
+        backend.save(backend.build(spec), path)
+        for _ in range(100):
+            backend.load(path, spec)
+        gc.collect()
+        before = rss_mib()
+        for _ in range(150):
+            backend.load(path, spec)
+        gc.collect()
+        growth = rss_mib() - before
+        assert growth < 6, f"RSS grew {{growth:.1f}} MiB over 150 model loads"
+        """
+    )
+    subprocess.run(
+        [sys.executable, "-c", program],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )

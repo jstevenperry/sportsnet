@@ -136,6 +136,8 @@ class TournamentService:
             season = self.data.load_tournament_season(schema.sport_id, year)
             teams = _validate_season(season, schema, year)
             aggregated = {team: 0.0 for team in teams}
+            team_names = sorted(teams)
+            matrix = np.asarray([teams[name].features for name in team_names])
             valid_models = 0
             eligible_ids = self._eligible_model_ids(
                 model_ids, schema, year, correlation_id
@@ -145,7 +147,7 @@ class TournamentService:
             for position, model_id in enumerate(eligible_ids, start=1):
                 model_started = time.monotonic()
                 used = self._score_model(
-                    model_id, schema, teams, aggregated, year, correlation_id
+                    model_id, schema, team_names, matrix, aggregated, correlation_id
                 )
                 valid_models += int(used)
                 now = time.monotonic()
@@ -232,9 +234,9 @@ class TournamentService:
         self,
         model_id: str,
         schema: SportSchema,
-        teams: Mapping[str, SeasonData],
+        team_names: Sequence[str],
+        matrix: NDArray[Any],
         aggregated: dict[str, float],
-        year: int,
         correlation_id: str,
     ) -> bool:
         try:
@@ -244,12 +246,11 @@ class TournamentService:
             return False
         model = loaded.model
         preprocessor = loaded.preprocessor
-        matrix = np.asarray([teams[name].features for name in sorted(teams)])
         prepared = preprocessor.transform(matrix.tolist())
         predictions = np.asarray(
             self.backend.predict_scores(model, prepared), dtype=np.float64
         )
-        expected_shape = (len(teams), schema.output_width)
+        expected_shape = (len(team_names), schema.output_width)
         if predictions.shape != expected_shape or not np.isfinite(predictions).all():
             self._warn(
                 correlation_id,
@@ -270,7 +271,7 @@ class TournamentService:
                 "predictions are not valid class probabilities",
             )
             return False
-        for index, team in enumerate(sorted(teams)):
+        for index, team in enumerate(team_names):
             distance = sum(
                 float(probability) * (class_index + self.distance_factor)
                 for class_index, probability in enumerate(predictions[index])
