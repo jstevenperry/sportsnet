@@ -201,18 +201,35 @@ class TournamentService:
             try:
                 manifest = self.models.read_manifest(model_id, schema.sport_id)
             except (NotFoundError, RepositoryError) as error:
-                self._warn(correlation_id, schema.sport_id, model_id, str(error))
+                self._warn(
+                    correlation_id, schema.sport_id, model_id, str(error), log=False
+                )
                 continue
             if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
-                self._warn(correlation_id, schema.sport_id, model_id, "sport mismatch")
+                self._warn(
+                    correlation_id,
+                    schema.sport_id,
+                    model_id,
+                    "sport mismatch",
+                    log=False,
+                )
                 continue
             ineligible = _year_ineligibility(
                 manifest, year, self.allow_evaluation_years_for_prediction
             )
             if ineligible is not None:
-                self._warn(correlation_id, schema.sport_id, model_id, ineligible)
+                self._warn(
+                    correlation_id, schema.sport_id, model_id, ineligible, log=False
+                )
                 continue
             eligible.append(model_id)
+        logger.info(
+            "Simulation %s: %d of %d requested networks are eligible; %d dropped",
+            year,
+            len(eligible),
+            len(model_ids),
+            len(model_ids) - len(eligible),
+        )
         if not eligible:
             message = (
                 f"no valid networks available for the {year} {schema.sport_id} "
@@ -221,13 +238,6 @@ class TournamentService:
             )
             logger.error("Simulation %s: %s", year, message)
             raise ValidationError(message)
-        logger.info(
-            "Simulation %s: %d of %d requested networks are eligible; %d skipped",
-            year,
-            len(eligible),
-            len(model_ids),
-            len(model_ids) - len(eligible),
-        )
         return tuple(eligible)
 
     def _score_model(
@@ -280,7 +290,13 @@ class TournamentService:
         return True
 
     def _warn(
-        self, correlation_id: str, sport: str, model_id: str, reason: str
+        self,
+        correlation_id: str,
+        sport: str,
+        model_id: str,
+        reason: str,
+        *,
+        log: bool = True,
     ) -> None:
         self.management.create(
             management_event_type=ManagementEventType.EXCEPTION,
@@ -289,7 +305,8 @@ class TournamentService:
             message="tournament model skipped",
             additional_context={"networkId": model_id, "reason": reason},
         )
-        logger.warning("Simulation skipping network %s: %s", model_id, reason)
+        if log:
+            logger.warning("Simulation skipping network %s: %s", model_id, reason)
 
 
 def _format_duration(seconds: float) -> str:

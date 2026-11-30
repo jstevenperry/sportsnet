@@ -153,15 +153,16 @@ must be available and complete.
 The server works through these steps:
 
 1. **Filter networks up front.** Each requested network's `<id>.json` metadata
-   is read, without loading the model, and the network is dropped (with a
-   logged warning) if:
+   is read, without loading the model, and the network is dropped if:
    - the tournament year is one of its training years or evaluation years
      (using a network on data it has seen would not be a fair prediction),
    - its training and evaluation years overlap or are missing, or
    - the metadata is missing or corrupt, or the sport does not match.
 
-   If no network remains, the request fails with a "no valid networks
-   available" message.
+   The server logs one summary of requested, eligible, and dropped networks
+   before scoring; individual drops are recorded as management events. If no
+   network remains, the request fails with a "no valid networks available"
+   message.
 2. **Score each remaining network.** The network is loaded, the tournament
    year's team statistics are normalized with the network's own saved
    normalization, and it predicts class probabilities for every team. A team's
@@ -256,8 +257,9 @@ when there are no evaluations. The completion event reports `evaluatedNetworks`,
 fractions from 0 to 1, while the log displays percentages. An unsaved network
 ID is not a saved model.
 
-**Simulations.** See [Tournament simulations](#tournament-simulations): skipped
-networks are logged first, then one progress line per network.
+**Simulations.** See [Tournament simulations](#tournament-simulations): a
+summary of dropped networks is logged first, then one progress line per
+network scored.
 
 ## Checks
 
@@ -346,9 +348,9 @@ to standard output; pass `--base-url` to use a different server.
 A saved network is skipped (with a warning event) for a simulation when the
 tournament year is one of its training or evaluation years, or when those years
 overlap or are missing from its manifest. This is decided from each network's
-`{id}.json` metadata before any model is loaded, so skipped networks are logged
-up front. If no eligible network remains, the request fails with a "no valid
-networks available" message.
+`{id}.json` metadata before any model is loaded. A single summary reports the
+number dropped before scoring begins. If no eligible network remains, the
+request fails with a "no valid networks available" message.
 
 The batch endpoint responds with `202 Accepted` and a `batchTrainingRunId`
 after the work is accepted; training continues in the server. By default, the

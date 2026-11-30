@@ -765,10 +765,10 @@ summed ranking is order-equivalent to a mean ranking, but the reported score is
 the sum, not the mean. A missing, invalid,
 or ineligible model is skipped with an explicit event/result warning. Eligibility
 (sport and training/evaluation years) is determined from the persisted
-`{networkId}.json` metadata before any network is loaded, so skipped networks
-are reported before the run starts and only eligible networks are fetched and
-scored (the legacy code loads each network before checking its years; this is
-a deliberate optimization). If no
+`{networkId}.json` metadata before any network is loaded, so a single summary
+reports the number of dropped networks before scoring starts and only eligible
+networks are fetched and scored (the legacy code loads each network before
+checking its years; this is a deliberate optimization). If no
 valid models remain, return a documented failure, not a successful empty
 ranking.
 
