@@ -335,6 +335,7 @@ For an NCAABB batch request, run the batch client:
 ```sh
 uv run python tests/integration/batch_training_client.py \
   --sport ncaabb \
+  --port 8287 \
   --request tests/integration/requests/ncaabb-batch-training.json
 ```
 
@@ -364,7 +365,8 @@ batch client prints the response and returns immediately. Use `--wait` to poll
 management events until the run finishes; in this mode it exits unsuccessfully
 if the batch fails, is cancelled, or the timeout expires. `--timeout` sets the
 deadline in seconds, and `--poll-interval` controls event checks while waiting.
-Adjust the sample request for the intended workload.
+Use `--port` to set the server port separately; it overrides any port in
+`--base-url`. Adjust the sample request for the intended workload.
 
 Both clients default to `http://127.0.0.1:8287`; pass `--base-url` to target
 another server. Both support `--training-years` and `--evaluation-years`

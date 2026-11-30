@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -21,6 +21,18 @@ def _positive_float(value: str) -> float:
     return result
 
 
+def _port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "must be an integer from 1 to 65535"
+        ) from error
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("must be an integer from 1 to 65535")
+    return port
+
+
 def _request_json(request: Request, timeout: float) -> tuple[int, object]:
     with urlopen(request, timeout=timeout) as response:
         return response.status, json.loads(response.read().decode("utf-8"))
@@ -32,6 +44,11 @@ def main() -> int:
         "--base-url",
         default="http://127.0.0.1:8287",
         help="Sportsnet server origin (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--port",
+        type=_port,
+        help="Server port; overrides any port in --base-url",
     )
     parser.add_argument("--sport", choices=("ncaabb",), required=True)
     parser.add_argument(
@@ -87,6 +104,19 @@ def main() -> int:
         body["yearsToEvaluateNetwork"] = args.evaluation_years
 
     base_url = args.base_url.rstrip("/")
+    if args.port is not None:
+        try:
+            parts = urlsplit(base_url)
+            if not parts.scheme or not parts.hostname:
+                raise ValueError("must include a scheme and hostname")
+            netloc = parts.netloc
+            if parts.port is not None:
+                netloc = netloc.rsplit(":", 1)[0]
+            elif netloc.endswith(":"):
+                netloc = netloc[:-1]
+            base_url = urlunsplit(parts._replace(netloc=f"{netloc}:{args.port}"))
+        except ValueError as error:
+            parser.error(f"invalid --base-url: {error}")
     url = f"{base_url}/{args.sport}/networks/batch"
     request = Request(
         url,
