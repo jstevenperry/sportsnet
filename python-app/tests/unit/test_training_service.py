@@ -480,7 +480,7 @@ def test_batch_reuses_datasets_and_releases_them_afterward(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("threshold", [0.1, 0.5])
-def test_info_logs_error_and_matrix_when_training_error_target_is_not_reached(
+def test_info_logs_summary_when_training_error_target_is_not_reached(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, threshold: float
 ) -> None:
     service, _, backend = _split_service(tmp_path, trains_well=False)
@@ -498,21 +498,20 @@ def test_info_logs_error_and_matrix_when_training_error_target_is_not_reached(
     assert set(backend.predicted_sizes) == {_TRAIN_ROWS}
     assert len(records) == 1
     assert records[0].levelno == logging.INFO
-    message = records[0].getMessage()
-    assert "training_error=0.500000" in message
-    assert f"max_network_error={threshold:.6f}" in message
-    assert f"model_id={outcome.model_id}" in message
-    assert "epoch=3/3" in message
+    (summary,) = _summaries(caplog.records)
+    assert f"model_id={outcome.model_id}" in summary
+    assert "epoch=3/3" in summary
+    assert "Training: loss=0.250000 error=0.5000 accuracy=0.5000" in summary
     assert (
         "Training confusion matrix:\nActual \\ Predicted\n"
         "       | 0 | 1\n-------+---+--\n     0 | 1 | 0\n     1 | 1 | 0"
-    ) in message
-    assert _summaries(caplog.records) == []
+    ) in summary
+    assert "Evaluation: not run" in summary
     assert _progress(caplog.records) == []
 
 
 @pytest.mark.parametrize("performance_threshold", [0, 100])
-def test_info_level_suppresses_metrics_when_training_error_target_is_reached(
+def test_info_logs_summary_with_evaluation_when_training_error_target_is_reached(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, performance_threshold: int
 ) -> None:
     service, _, _ = _split_service(tmp_path, trains_well=True)
@@ -521,20 +520,18 @@ def test_info_level_suppresses_metrics_when_training_error_target_is_reached(
             _split_request(max_epochs=3, performance_threshold=performance_threshold)
         )
     assert outcome.stop_reason == "max_network_error_reached"
-    assert not [
-        record
-        for record in caplog.records
-        if record.name == "sportsnet.application.training"
-    ]
-    assert _summaries(caplog.records) == []
+    (summary,) = _summaries(caplog.records)
+    assert "Evaluation: error=" in summary
+    assert "Evaluation confusion matrix:" in summary
+    assert "Training confusion matrix:" not in summary
     assert _progress(caplog.records) == []
 
 
-def test_debug_logs_one_completion_summary_with_metrics(
+def test_info_logs_one_completion_summary_with_metrics(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, _, _ = _split_service(tmp_path, trains_well=False)
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.INFO, logger="sportsnet.application.training"):
         service.train(_split_request(max_epochs=3))
     (summary,) = _summaries(caplog.records)
     assert "epoch=3/3" in summary
@@ -542,7 +539,7 @@ def test_debug_logs_one_completion_summary_with_metrics(
     assert "Evaluation: not run" in summary
     assert (
         next(record for record in caplog.records if record.message == summary).levelno
-        == logging.DEBUG
+        == logging.INFO
     )
 
 

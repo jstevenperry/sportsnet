@@ -1,6 +1,7 @@
 """Persisted-model tournament inference with plugin-owned scoring parameters."""
 
 import csv
+import gc
 import io
 import logging
 import time
@@ -146,9 +147,12 @@ class TournamentService:
             loop_started = time.monotonic()
             for position, model_id in enumerate(eligible_ids, start=1):
                 model_started = time.monotonic()
-                used = self._score_model(
-                    model_id, schema, team_names, matrix, aggregated, correlation_id
-                )
+                try:
+                    used = self._score_model(
+                        model_id, schema, team_names, matrix, aggregated, correlation_id
+                    )
+                finally:
+                    gc.collect()
                 valid_models += int(used)
                 now = time.monotonic()
                 elapsed = now - loop_started
