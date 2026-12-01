@@ -12,7 +12,7 @@ below, while isolating language and ML-library choices behind adapters.
 The specification is split into focused documents:
 
 1. [System and domain behavior](system-and-domain-spec.md) — architecture,
-   sport-extension contracts, NCAA and MLB schemas, training and tournament
+   sport-extension contracts, NCAA, MLB, and NFL schemas, training and tournament
    algorithms, and the model-backend boundary.
 2. [Interfaces, persistence, and operations](interfaces-storage-operations-spec.md)
    — retained HTTP contracts, internal resource repositories, model artifact
@@ -24,18 +24,18 @@ The specification is split into focused documents:
 ## Scope
 
 The replacement is a **single deployable application** combining the shared
-framework, the NCAA basketball and MLB sport modules, resource/data access,
+framework, the NCAA basketball, MLB, and NFL sport modules, resource/data access,
 model storage, and management-event responsibilities. Sport modules remain
 separate internally; the deployment MAY select one sport application at a
 time. The application includes resource/data access and management-event
 responsibilities in the same deployment. Resource files, properties, and model artifacts use in-process repositories.
 Networks are discovered from their JSON manifests; no database indexes them.
-Preserve the NCAA basketball API, MLB APIs, and management API defined in the
+Preserve the NCAA basketball, MLB, NFL, and management APIs defined in the
 interface specification.
 
 The shared framework is an **extensible sport-neutral core**. NCAA men's
-basketball is the reference sport module, and MLB provides a second concrete
-implementation of the same extension pattern. Neither defines the limits of
+basketball is the reference sport module, and MLB and NFL provide additional
+implementations of the same extension pattern. None defines the limits of
 the framework. Each sport provides its own data model/schema, repositories,
 feature/label mapping, configuration, and optional tournament plugins while
 reusing generic training, model lifecycle, persistence, event, and evaluation
@@ -45,7 +45,7 @@ workflows.
 In scope:
 
 - define reusable sport-extension contracts and implement NCAA men's
-  basketball and MLB as separate sport modules;
+  basketball, MLB, and NFL as separate sport modules;
 - load and validate sport-specific season statistics, participants, aliases,
   configuration, and optional tournament templates;
 - construct supervised training/evaluation datasets;
@@ -61,7 +61,7 @@ Out of scope:
 - importing DL4J model weights into another ML framework;
 - inventing missing season, participant, tournament-template, or properties
   data not included in this repository;
-- shipping sports beyond the current NCAA and MLB implementations in the
+- shipping sports beyond the NCAA, MLB, and NFL modules in the
   first replacement release. The framework's extension path for later sports
   is in scope and MUST be exercised through module-contract tests.
 
@@ -75,7 +75,7 @@ specification define the intended replacement behavior.
 
 ## Source inventory and observed baseline
 
-The source contains 101 Java files across:
+The source contains Java files across:
 
 - `framework`: shared DTOs, domain models, exceptions, CSV persistence
   abstractions, training/tournament workflows, network utilities, and
@@ -85,17 +85,18 @@ The source contains 101 Java files across:
   services, controllers, and year-specific tournament plugins;
 - `mlb`: the MLB feature model and CSV parsers, training and tournament
   services, `/mlb` controller, sport utilities, and year-specific plugins;
+- `nfl`: the NFL feature model and CSV parsers, training and tournament
+  services, `/nfl` controller, sport utilities, and year-specific plugins;
 - `resource`: the existing file-backed resource service, model persister,
   management-event service, and their REST controllers.
 
 The source structure confirms the intended extension pattern: generic
 framework services and `SeasonDataDao<T extends SeasonData>` operate over the
-abstract `SeasonData` base; NCAA and MLB each supply their own season record,
+abstract `SeasonData` base; NCAA, MLB, and NFL each supply their own season record,
 CSV and participant DAO implementations, sport-specific training service,
 and tournament plugins through the shared plugin contract. This is evidence
-of an intended extensibility pattern and two concrete sport implementations,
-not evidence that the current core is already fully decoupled or that more
-sports are implemented. The replacement MUST preserve and strengthen that
+of an intended extensibility pattern, not evidence that the current core is
+already fully decoupled. The implementation MUST preserve and strengthen that
 separation.
 The existing framework also contains DL4J-specific code, so its current
 classes are architectural prior art rather than a requirement to retain
@@ -125,6 +126,8 @@ Notable observed behavior to account for:
   statistics are declared for 2009–2018 and 2020–2024.
 - MLB season statistics are declared for 2009–2023 and participant/training
   years for 2010–2022.
+- NFL season statistics cover 2009–2023 and participant/training data covers
+  2009–2022; its specified model schema has 46 inputs and six output classes.
 - Multiple NCAA tournament plugin classes exist, but the active service
   registers only the 2024 ranking plugin. MLB registers 2009 and 2023 ranking
   plugins. A plugin class existing in source does not mean its year is
@@ -210,7 +213,12 @@ integration tests.
 8. Errors MUST be explicit and actionable. Do not return an empty success
    response or an empty model in place of a failed repository/backend
    operation.
-9. User-visible differences from the legacy API, including model type enum
+9. Memory, native runtime resources, and repeated data I/O MUST be managed
+   throughout training, evaluation, and tournament execution. Reuse valid
+   parsed season data and suitable collections, release temporary model and
+   backend resources promptly, and exercise sustained workloads for bounded
+   resource usage.
+10. User-visible differences from the legacy API, including model type enum
    values, metric definitions, normalization, smoothing, and plugin years,
    MUST follow the contracts in this specification and be covered by tests.
 

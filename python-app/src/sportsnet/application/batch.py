@@ -17,6 +17,7 @@ from sportsnet.application.training import (
     TrainingOutcome,
     TrainingRequest,
     TrainingService,
+    random_seed,
 )
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
 from sportsnet.domain.events import ManagementEventType
@@ -145,6 +146,11 @@ class BatchService:
                     break
                 started += 1
                 iteration_started = time.monotonic()
+                seed = (
+                    request.seed + iteration
+                    if request.seed is not None
+                    else random_seed()
+                )
                 logger.info(
                     "Batch iteration started run_id=%s sport=%s iteration=%d/%d "
                     "remaining_after=%d seed=%d",
@@ -153,13 +159,13 @@ class BatchService:
                     iteration,
                     iterations,
                     iterations - iteration,
-                    request.seed + iteration,
+                    seed,
                 )
                 iteration_seconds: float | None = None
                 outcome: TrainingOutcome | None = None
                 try:
                     outcome = self.training.train(
-                        replace(request, seed=request.seed + iteration),
+                        replace(request, seed=seed),
                         cancellation,
                         correlation_id=run_id,
                         batch=True,
@@ -197,7 +203,7 @@ class BatchService:
                         additional_context={
                             "iteration": iteration,
                             "networkId": outcome.model_id,
-                            "seed": request.seed + iteration,
+                            "seed": seed,
                             "evaluationAccuracy": (
                                 outcome.metrics.accuracy
                                 if outcome.metrics is not None
@@ -265,7 +271,7 @@ class BatchService:
                         run_id,
                         request.sport_id,
                         iteration,
-                        request.seed + iteration,
+                        seed,
                         int(iteration_seconds * 1000),
                         int(total_iteration_seconds * 1000),
                     )

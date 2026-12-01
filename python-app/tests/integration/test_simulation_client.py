@@ -48,6 +48,7 @@ def server():
             content = b"Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("X-Networks-Used", "1")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -97,7 +98,7 @@ def test_simulation_uses_all_saved_networks(server) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
-    assert "using 2 trained networks" in result.stderr
+    assert "using 1 of 2 requested trained networks" in result.stderr
     assert [path for path, _ in handler.requests] == [
         "/ncaabb/tournamentYears",
         "/ncaabb/networks",

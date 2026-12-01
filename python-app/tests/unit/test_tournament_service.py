@@ -1,5 +1,6 @@
 import gc
 import weakref
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationEr
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
+from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
 from sportsnet.sports.registry import SportRegistry
 
 
@@ -327,3 +329,45 @@ def test_tournament_still_warns_about_scoring_failures(
         "Simulation 2024: 2 of 2 requested networks are eligible; 0 dropped" in messages
     )
     assert "Simulation skipping network broken: invalid artifact" in messages
+
+
+def test_nfl_comparison_logs_only_networks_actually_used(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, data, models = _service(tmp_path)
+    schema = replace(service.registry.get("synthetic"), sport_id="nfl")
+    service.registry = SportRegistry((schema,))
+    service.plugins = (TournamentPlugin("nfl", 2024, "2024", "TEAM_RANKING"),)
+    service.nfl_playoff_results = lambda year: tuple(
+        PlayoffGame(round_name, "Alpha", "Beta, Club", 3, 1)
+        for round_name in ROUNDS
+    )
+    monkeypatch.setattr(
+        data,
+        "load_tournament_season",
+        lambda sport, year: {
+            "Alpha": SeasonData("nfl", year, "Alpha", (0.0,)),
+            "Beta, Club": SeasonData("nfl", year, "Beta, Club", (1.0,)),
+        },
+    )
+    load = models.load
+
+    def load_with_error(model_id: str, sport: str, schema: SportSchema):
+        if model_id == "broken":
+            raise RepositoryError("invalid artifact")
+        return load(model_id, sport, schema)
+
+    monkeypatch.setattr(models, "load", load_with_error)
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        _, used = service.run_counted(
+            "nfl", {"networkIds": ["broken", "good"], "tournamentYear": 2024}
+        )
+    assert used == 1
+    assert any(
+        "2 of 2 requested networks are eligible" in record.getMessage()
+        for record in caplog.records
+    )
+    assert any(
+        "playoff comparison:\n  Networks used: 1\n" in record.getMessage()
+        for record in caplog.records
+    )

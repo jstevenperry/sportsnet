@@ -1,6 +1,7 @@
 """Sport-neutral single-model training orchestration."""
 
 import logging
+import secrets
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
@@ -14,7 +15,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from sportsnet.application.management import ManagementService
-from sportsnet.domain.datasets import TrainingDataset, validate_year_splits
+from sportsnet.domain.datasets import (
+    TrainingDataset,
+    smooth_dataset,
+    validate_year_splits,
+)
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.layouts import resolve_layout
@@ -33,6 +38,10 @@ from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
 
 logger = logging.getLogger(__name__)
+
+
+def random_seed() -> int:
+    return secrets.randbelow(1_099_511_627_777)
 
 
 class DataProvider(Protocol):
@@ -79,6 +88,8 @@ class ModelRepository(Protocol):
         probe_features: NDArray[Any],
         training_error: float,
         training_metrics: ClassificationMetrics,
+        smooth_training_data: bool,
+        smooth_evaluation_data: bool,
     ) -> Mapping[str, object]: ...
 
 
@@ -93,7 +104,7 @@ class TrainingRequest:
     max_network_error: float
     performance_threshold: float
     normalizer: str
-    seed: int
+    seed: int | None = None
     algorithm: str | None = None
     user_layout: str | None = None
     hidden_activation: str = "RELU"
@@ -105,6 +116,8 @@ class TrainingRequest:
     l2: float = 0.0
     shuffle: bool = False
     reporting_interval: int | None = None
+    smooth_training_data: bool = False
+    smooth_evaluation_data: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +152,7 @@ class TrainingService:
         self.management = management
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
         self._batch_datasets: ContextVar[
-            dict[tuple[str, tuple[int, ...]], TrainingDataset] | None
+            dict[tuple[str, tuple[int, ...], bool], TrainingDataset] | None
         ] = ContextVar("batch_datasets", default=None)
 
     @contextmanager
@@ -150,13 +163,24 @@ class TrainingService:
         finally:
             self._batch_datasets.reset(token)
 
-    def _dataset(self, sport: str, years: tuple[int, ...]) -> TrainingDataset:
+    def _dataset(
+        self, sport: str, years: tuple[int, ...], *, smoothing: bool = False
+    ) -> TrainingDataset:
         datasets = self._batch_datasets.get()
         if datasets is None:
-            return self.data.build(sport, years)
-        key = (sport, years)
+            dataset = self.data.build(sport, years)
+            return (
+                smooth_dataset(self.registry.get(sport), dataset)
+                if smoothing
+                else dataset
+            )
+        key = (sport, years, smoothing)
         if key not in datasets:
-            datasets[key] = self.data.build(sport, years)
+            if smoothing:
+                dataset = self._dataset(sport, years)
+                datasets[key] = smooth_dataset(self.registry.get(sport), dataset)
+            else:
+                datasets[key] = self.data.build(sport, years)
         return datasets[key]
 
     def train(
@@ -168,6 +192,7 @@ class TrainingService:
         batch: bool = False,
     ) -> TrainingOutcome:
         schema = self._validate_request(request)
+        seed = request.seed if request.seed is not None else random_seed()
         correlation_id = correlation_id or self.id_factory()
         model_id = self.id_factory()
         start_time = time.monotonic()
@@ -176,11 +201,13 @@ class TrainingService:
             sport=schema.sport_id,
             correlation_id=correlation_id,
             message="training started",
+            additional_context={"seed": seed},
         )
         try:
             outcome = self._run(
                 schema,
                 request,
+                seed,
                 model_id,
                 correlation_id,
                 start_time,
@@ -226,14 +253,23 @@ class TrainingService:
         self,
         schema: SportSchema,
         request: TrainingRequest,
+        seed: int,
         model_id: str,
         correlation_id: str,
         start_time: float,
         cancellation: Event | None,
         batch: bool,
     ) -> TrainingOutcome:
-        training = self._dataset(schema.sport_id, request.training_years)
-        evaluation = self._dataset(schema.sport_id, request.evaluation_years)
+        training = self._dataset(
+            schema.sport_id,
+            request.training_years,
+            smoothing=request.smooth_training_data,
+        )
+        evaluation = self._dataset(
+            schema.sport_id,
+            request.evaluation_years,
+            smoothing=request.smooth_evaluation_data,
+        )
         train_x, train_y = _validate_dataset(training, schema, "training")
         eval_x, eval_y = _validate_dataset(evaluation, schema, "evaluation")
         class_indexes = {
@@ -249,7 +285,7 @@ class TrainingService:
             hidden_layer_count=request.hidden_layer_count,
             algorithm=request.algorithm,
             user_layout=request.user_layout,
-            seed=request.seed,
+            seed=seed,
         )
         spec = ModelSpec(
             layout=layout,
@@ -261,10 +297,10 @@ class TrainingService:
             initializer=request.initializer,
             learning_rate=request.learning_rate,
             l2=request.l2,
-            seed=request.seed,
+            seed=seed,
         )
         handle = self.backend.build(spec, batch=batch)
-        rng = np.random.default_rng(request.seed)
+        rng = np.random.default_rng(seed)
         metrics: ClassificationMetrics | None = None
         training_error = 1.0
         last_training_metrics: ClassificationMetrics | None = None
@@ -370,6 +406,7 @@ class TrainingService:
                 model_id=model_id,
                 schema=schema,
                 request=request,
+                seed=seed,
                 stop_reason=stop_reason,
                 epochs=epochs,
                 training_error=training_error,
@@ -401,7 +438,7 @@ class TrainingService:
             metrics=metrics,
             training_years=request.training_years,
             evaluation_years=request.evaluation_years,
-            seed=request.seed,
+            seed=seed,
             normalizer=request.normalizer,
             stop_reason=stop_reason,
             threshold=request.performance_threshold,
@@ -416,6 +453,8 @@ class TrainingService:
             probe_features=eval_values[:1],
             training_error=training_error,
             training_metrics=last_training_metrics,
+            smooth_training_data=request.smooth_training_data,
+            smooth_evaluation_data=request.smooth_evaluation_data,
         )
         return TrainingOutcome(
             "persisted",
@@ -432,11 +471,11 @@ class TrainingService:
 
     def _validate_request(self, request: TrainingRequest) -> SportSchema:
         schema = self.registry.get(request.sport_id)
+        if (
+            request.smooth_training_data or request.smooth_evaluation_data
+        ) and schema.smoothing_multiplicities is None:
+            raise ValidationError(f"smoothing is not configured for {schema.sport_id}")
         validate_year_splits(request.training_years, request.evaluation_years)
-        if set(request.training_years).difference(schema.training_years):
-            raise ValidationError("training years are unsupported for this sport")
-        if set(request.evaluation_years).difference(schema.training_years):
-            raise ValidationError("evaluation years are unsupported for this sport")
         if request.max_epochs <= 0 or request.max_epochs > 10_000:
             raise ValidationError("max epochs must be in [1, 10000]")
         if request.evaluation_interval <= 0:
@@ -548,6 +587,7 @@ def _unsaved_report(
     model_id: str,
     schema: SportSchema,
     request: TrainingRequest,
+    seed: int,
     stop_reason: str,
     epochs: int,
     training_error: float,
@@ -559,6 +599,7 @@ def _unsaved_report(
     report: dict[str, object] = {
         "networkId": model_id,
         "networkType": schema.sport_id,
+        "seed": seed,
         "networkSaved": False,
         "stopReason": stop_reason,
         "numberOfEpochs": epochs,

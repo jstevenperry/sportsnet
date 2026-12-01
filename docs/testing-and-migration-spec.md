@@ -37,8 +37,11 @@ Test at minimum:
   labels 0 through 6; the intentional duplicate feature at index 21;
 - MLB: all 78 feature values in order; six declared outputs; label bounds,
   team-name canonicalization, and batting/pitching/fielding merge behavior;
+- NFL: all 46 feature values and source-column indices in order; six output
+  classes; neither defense column 17 nor 20 appears in model inputs;
+  participant labels and team canonicalization;
 - numeric feature assembly, opponent values, aliases, and season/team joins;
-- NCAA and MLB participant label validation, class bounds, and
+- NCAA, MLB, and NFL participant label validation, class bounds, and
   duplicate/unknown team behavior;
 - train/evaluation disjointness and tournament-year eligibility, including
   configured evaluation-year prediction;
@@ -73,6 +76,10 @@ Test at minimum:
 - NCAA smoothing disabled by default; when enabled, exact added multiplicities
   for classes 1–6 (1, 3, 7, 15, 31, 63) plus the original sample, with no
   unintended mutation of source rows;
+- NFL smoothing disabled by default; when enabled, one extra row for labels
+  3–5, with independent training/evaluation settings;
+- NFL ranking-only output, registered usable years, eligibility, scoring,
+  aggregation, tie ordering, and CSV formatting;
 - NCAA tournament distance scoring, score aggregation, ranking order/ties, output
   CSV header `Rank,Team Name,Tournament Score`, and eligibility filtering;
 - management-event filter intersection, repeated-type set semantics,
@@ -89,7 +96,9 @@ Use temporary roots and synthetic fixtures to verify:
 - NCAA basic and advanced season formats have exactly 38 and 34 fields per
   data row, respectively, and support two header rows;
 - participant format has exactly two fields and one header row;
-- blank and whitespace-only numeric season statistics in every NCAA and MLB
+- NFL offense and defense files have 28 fields per data row and two header
+  rows; participant files have two fields and one header row;
+- blank and whitespace-only numeric season statistics in every NCAA, MLB, and NFL
   input file become zero for training, evaluation, and inference; malformed or
   non-finite nonblank numbers, missing team names, and blank participant
   labels are rejected;
@@ -106,6 +115,9 @@ Use temporary roots and synthetic fixtures to verify:
 - NCAA supported year enumeration matches the explicit manifest (season years
   2009–2018 and 2020–2024; participant/training years 2010–2018 and
   2020–2023) and never invents missing 2019 data;
+- NFL season years 2009–2023 and participant years 2009–2022, participant
+  filenames, year-specific availability, canonical aliases, percent parsing,
+  complete offense/defense joins, and unsupported/missing years;
 - CSV fixtures use synthetic team names and values while covering documented
   paths, header skipping without name validation, data widths, parsing rules,
   and field-level structure;
@@ -118,6 +130,11 @@ Use temporary roots and synthetic fixtures to verify:
   extensions, and invalid identifiers;
 - parsed-data caches return equivalent values, are thread-safe, and obey
   documented invalidation/TTL/capacity semantics;
+- repeated requests reuse unchanged season and participant data without
+  re-reading or re-parsing file contents; source or alias changes invalidate
+  the affected entries, and missing or malformed changed files fail explicitly;
+- concurrent cache access never publishes partial entries or changes another
+  request's immutable data; capacity and eviction are exercised;
 - repository and integration tests MUST use small synthetic fixtures and MUST
   not require external production datasets;
 - model save/load preserves model identity, network report, manifest, preprocessing,
@@ -133,7 +150,7 @@ Use temporary roots and synthetic fixtures to verify:
 
 ### 2.3 ML-backend conformance and integration
 
-For every selected backend, run the same adapter contract for both sport
+For every selected backend, run the same adapter contract for all sport
 schemas:
 
 - build the requested architecture and report exact input/output shapes;
@@ -160,6 +177,17 @@ Do not assert that a random model meets a high performance threshold; test
 threshold logic with a controlled fake backend and test numeric metrics with
 known labels/predictions.
 
+Run representative repeated training, evaluation, and tournament workloads
+with the real backend in an isolated process. Measure process memory and,
+where available, native resource counts such as macOS Mach ports after
+warm-up and during ordinary execution. Check for sustained growth with
+documented workload sizes and thresholds, and verify cleanup on success,
+failure, and cancellation. Instrumentation MUST release its own resources.
+Tests that force collection before every measurement MUST NOT be the sole
+evidence for peak or between-collection behavior. Compare optimized backend
+operations with a reference path for equivalent model outputs and training
+behavior within documented numerical tolerances.
+
 ### 2.4 Application service tests
 
 Use fake repositories and a fake backend to cover:
@@ -173,6 +201,9 @@ Use fake repositories and a fake backend to cover:
   no model after the request;
 - no evaluation data influencing fitted preprocessing or training updates, and
   no evaluation-data prediction before early stopping is reached;
+- reusable inputs are built once at their appropriate workload boundary, and
+  temporary model handles are released after batch iterations and tournament
+  model scoring, including skipped and failed attempts;
 - batch start, each iteration, final summary counts distinguishing training
   target failures from evaluation rejections, per-iteration failure policy,
   cancellation during or before the next iteration, deterministic results despite completion
@@ -188,9 +219,9 @@ Use fake repositories and a fake backend to cover:
 - lifecycle events always emitted for start/end/failure paths and accurately
   correlated, including exceptions before model creation.
 
-Run sport-extension contract tests against NCAA and MLB, and against a
+Run sport-extension contract tests against NCAA, MLB, and NFL, and against a
 synthetic sport module whose feature width, class count, data parser, and
-supported years differ from both. Verify each can register, train/evaluate
+supported years differ from those modules. Verify each can register, train/evaluate
 through shared workflows, persist and reload a sport-bound model, and reject
 loading that model through another sport module. These tests MUST require no
 sport-name conditionals in generic training, evaluation, model storage, or
@@ -207,9 +238,9 @@ route in the interface specification.
 Additional required checks:
 
 - resource and model data access uses in-process repositories;
-- NCAA, MLB, and management routes remain reachable under configured base
+- NCAA, MLB, NFL, and management routes remain reachable under configured base
   paths in their respective selected application targets;
-- the MLB target does not activate NCAA routes/controllers and vice versa;
+- a separately selected sport target does not activate other sport routes;
 - descriptor input/output snapshots contain legacy JSON field names and types;
 - UUID, enum, year, and numeric validation map to `400`; unknown resources map
   to the specified `404`/empty compatibility choice; persistence/backend failures
@@ -248,6 +279,9 @@ Create version-controlled fixtures containing:
   deliberately distinct opponent values;
 - MLB batting, pitching, and fielding season CSV fixtures plus participant
   rows that cover all observed victory labels and the two canonical aliases;
+- NFL offense and defense CSV fixtures with distinct values in each selected
+  and ignored column, participant rows for labels 0–5, both Washington
+  aliases, and a deterministic ranking fixture;
 - aliases including a team with several alternate names, a shared alias, and one ambiguous/invalid case;
 - NCAA participant rows for all seven labels, plus MLB rows covering every
   valid observed label; include malformed and duplicate cases for both;
@@ -290,8 +324,8 @@ specified here. Do not fabricate a legacy expected output.
 2. **Build the generic framework and fixture suite.** Implement sport-module
     registration and contracts, schema/versioning, repositories, validation,
     deterministic transforms, metrics, and shared workflows. Add NCAA as the
-    reference module, MLB as the second concrete module, and the synthetic
-    extension-contract module. Require generic, NCAA, and MLB domain/data tests
+    reference module, MLB and NFL modules, and the synthetic extension-contract
+    module. Require generic, NCAA, MLB, and NFL domain/data tests
     to pass before adding an ML backend.
 3. **Implement repository and adapter contracts.** Add filesystem/database
     repositories, artifact manifests, backend adapter, fake adapter, and
@@ -300,7 +334,7 @@ specified here. Do not fabricate a legacy expected output.
 4. **Implement application workflows.** Add model lifecycle, evaluation,
     batch, tournament execution, and management events/services; prove them
     with fakes before adding HTTP.
-5. **Expose APIs.** Add NCAA, MLB, and management routes with contract tests.
+5. **Expose APIs.** Add NCAA, MLB, NFL, and management routes with contract tests.
 6. **Run shadow comparison.** On an authorized copy of real input data, compare
     data rows, feature vectors, layout resolution, metrics, and simulation
     outputs. Keep inference/training runs isolated; never write replacement
@@ -330,7 +364,7 @@ The replacement is ready for production only when all gates pass:
   behavior tested;
 - management search and statistics match their documented semantics under
   sparse/missing fields and concurrent access;
-- NCAA, MLB, and management API snapshots/errors match the contracts in the
+- NCAA, MLB, NFL, and management API snapshots/errors match the contracts in the
   interface specification;
 - deterministic simulation output matches the specified fixtures;
 - startup, readiness, bounded concurrency, graceful shutdown, and rollback

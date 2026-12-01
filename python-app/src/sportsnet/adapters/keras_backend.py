@@ -1,5 +1,6 @@
 """Keras 3 backend adapter; framework imports are isolated to this module."""
 
+import random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -72,7 +73,13 @@ class KerasBackend:
         import tensorflow as tf
 
         self._validate_spec(spec)
-        keras.utils.set_random_seed(spec.seed)
+        if spec.seed > 2**32 - 1:
+            # Keras seeds NumPy's legacy RNG, which accepts only 32-bit seeds.
+            backend_seed = int(np.random.SeedSequence(spec.seed).generate_state(1)[0])
+            keras.utils.set_random_seed(backend_seed)
+            random.seed(spec.seed)
+        else:
+            keras.utils.set_random_seed(spec.seed)
         if self.deterministic:
             try:
                 tf.config.experimental.enable_op_determinism()

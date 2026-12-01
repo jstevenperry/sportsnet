@@ -38,6 +38,10 @@ class TournamentRunner(Protocol):
 
     def run(self, sport: str, request: Mapping[str, object]) -> str: ...
 
+    def run_counted(
+        self, sport: str, request: Mapping[str, object]
+    ) -> tuple[str, int]: ...
+
 
 class EvaluationRunner(Protocol):
     def evaluate(

@@ -69,6 +69,19 @@ def test_keras_backend_rejects_incompatible_classification_options() -> None:
         backend.build(invalid)
 
 
+@pytest.mark.parametrize("batch", [False, True])
+def test_large_seed_is_reproducible_and_uses_high_bits(batch: bool) -> None:
+    backend = KerasBackend()
+    large = replace(_spec(), seed=1_099_511_627_776)
+    low = replace(_spec(), seed=0)
+    features = np.asarray([[0.5, 1.0], [1.0, 0.5]], dtype=np.float32)
+    first = backend.predict_scores(backend.build(large, batch=batch), features)
+    repeated = backend.predict_scores(backend.build(large, batch=batch), features)
+    different = backend.predict_scores(backend.build(low, batch=batch), features)
+    np.testing.assert_array_equal(first, repeated)
+    assert not np.array_equal(first, different)
+
+
 def test_batch_releases_keras_models_between_iterations(tmp_path: Path) -> None:
     class TrackingBackend(KerasBackend):
         def __init__(self) -> None:

@@ -135,8 +135,6 @@ def load_mlb_season(
     pitching_file: str | None = None,
     fielding_file: str | None = None,
 ) -> dict[str, SeasonData]:
-    if year not in MLB.season_years:
-        raise ValidationError(f"unsupported MLB season year: {year}")
     filenames = (
         batting_file or f"{year}-{_DEFAULT_FILES[0][0]}",
         pitching_file or f"{year}-{_DEFAULT_FILES[1][0]}",
@@ -186,8 +184,6 @@ def load_mlb_participants(
     year: int,
     aliases: Mapping[str, str] | None = None,
 ) -> tuple[TournamentParticipant, ...]:
-    if year not in MLB.training_years:
-        raise ValidationError(f"unsupported MLB participant year: {year}")
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.reader(stream))

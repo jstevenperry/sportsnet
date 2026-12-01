@@ -253,6 +253,20 @@ def test_listing_skips_incomplete_pairs(tmp_path: Path) -> None:
     assert repository.list_networks("synthetic") == ()
 
 
+@pytest.mark.parametrize("hidden_id", ["._model-123", ".hidden-model"])
+def test_listing_ignores_hidden_model_pairs(tmp_path: Path, hidden_id: str) -> None:
+    backend = _FakeBackend()
+    repository = FilesystemModelRepository(tmp_path, backend)
+    report = repository.persist_model(**_arguments(object()))
+    sport_root = tmp_path / "SYNTHETIC"
+    (sport_root / f"{hidden_id}.json").write_bytes(b"metadata")
+    (sport_root / f"{hidden_id}.model.keras").write_bytes(b"metadata")
+
+    assert repository.list_networks("synthetic") == (report,)
+    assert repository.list_all_networks() == (report,)
+    assert backend.loads == 1
+
+
 def test_failed_json_publication_removes_only_new_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

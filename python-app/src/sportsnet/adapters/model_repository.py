@@ -71,6 +71,8 @@ class FilesystemModelRepository:
         probe_features: NDArray[Any],
         training_error: float,
         training_metrics: ClassificationMetrics,
+        smooth_training_data: bool = False,
+        smooth_evaluation_data: bool = False,
     ) -> Mapping[str, object]:
         _validate_path_segment(sport, "sport")
         _validate_path_segment(model_id, "model id")
@@ -144,6 +146,10 @@ class FilesystemModelRepository:
                 "evaluationYears": evaluation_years,
                 "seed": seed,
                 "normalizer": normalizer,
+                "smoothing": {
+                    "training": smooth_training_data,
+                    "evaluation": smooth_evaluation_data,
+                },
                 "metrics": asdict(metrics),
                 "trainingError": training_error,
                 "trainingMetrics": asdict(replace(training_metrics, predictions=())),
@@ -220,6 +226,8 @@ class FilesystemModelRepository:
             return ()
         reports: list[Mapping[str, object]] = []
         for manifest_path in sorted(sport_root.glob("*.json")):
+            if manifest_path.name.startswith("."):
+                continue
             model_id = manifest_path.name.removesuffix(".json")
             if not (sport_root / f"{model_id}.model.keras").is_file():
                 continue
