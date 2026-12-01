@@ -147,13 +147,13 @@ directory, using a layout equivalent to:
 <base>/<SPORT>/data/<YEAR>/<file>
 <base>/<SPORT>/data/<sport-level-file>
 <base>/<SPORT>/<network-directory>/<model-artifact>
-<base>/<SPORT>/<network-index-directory>/<descriptor-index>
 ```
 
 `SPORT` is the uppercase sport code (`NCAABB` in this application). The
 Python implementation uses `<resource-root>/Networks/<SPORT>/<uuid>.model.keras`
-and `<resource-root>/Networks/<SPORT>/<uuid>.json` for model and
-descriptor/manifest. A rebuildable SQLite search index is stored in Networks.
+and `<resource-root>/Networks/<SPORT>/<uuid>.json` for the model and its JSON
+network report/manifest. Networks are discovered by scanning those JSON files;
+no database indexes them.
 All reads and writes MUST go through repository interfaces.
 Tournament template resources currently use:
 
@@ -763,7 +763,12 @@ the tournament year in its training/evaluation years) contributes nothing to
 any team. Because every team is scored by the same set of valid networks, the
 summed ranking is order-equivalent to a mean ranking, but the reported score is
 the sum, not the mean. A missing, invalid,
-or ineligible model is skipped with an explicit event/result warning. If no
+or ineligible model is skipped with an explicit event/result warning. Eligibility
+(sport and training/evaluation years) is determined from the persisted
+`{networkId}.json` metadata before any network is loaded, so a single summary
+reports the number of dropped networks before scoring starts and only eligible
+networks are fetched and scored (the legacy code loads each network before
+checking its years; this is a deliberate optimization). If no
 valid models remain, return a documented failure, not a successful empty
 ranking.
 

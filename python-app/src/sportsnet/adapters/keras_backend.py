@@ -159,7 +159,9 @@ class KerasBackend:
         self._validate_spec(expected_spec)
         if not path.is_file() or path.suffix != ".keras":
             raise ValidationError(f"invalid Keras artifact path: {path.name}")
-        model = keras.models.load_model(path)
+        # Loaded models are only used for inference. Compiling would rebuild the
+        # optimizer and restore its state, which leaks memory on every load.
+        model = keras.models.load_model(path, compile=False)
         expected_units = list(expected_spec.layout[1:])
         actual_units = [
             int(layer.units)

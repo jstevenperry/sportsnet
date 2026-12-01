@@ -19,16 +19,26 @@ from sportsnet.sports.registry import SportRegistry
 
 
 class _Models:
-    def list_descriptors(self, sport: str):
-        return ({"networkId": "saved", "networkSaved": True},)
+    def list_networks(self, sport: str):
+        return (
+            {
+                "networkId": "saved",
+                "networkSaved": True,
+                "yearsToTrainNetwork": [2020, 2021],
+                "yearsToEvaluateNetwork": [2024],
+            },
+        )
 
-    def get_descriptor(self, model_id: str, sport: str):
+    def list_all_networks(self):
+        return self.list_networks("")
+
+    def get_network(self, model_id: str, sport: str):
         return None
 
 
 class _Training:
     def train(self, request):
-        return SimpleNamespace(status="completed_below_threshold", descriptor=None)
+        return SimpleNamespace(status="completed_below_threshold", report=None)
 
 
 class _Batch:
@@ -200,3 +210,24 @@ def test_management_event_create_read_search_and_stats_routes(tmp_path: Path) ->
         assert [item["eventId"] for item in search.json()] == [event_id]
         stats = client.get("/management/stats?sport=NCAABB")
         assert stats.json()[0]["numberOfEvents"] == 1
+
+
+def test_network_summary_route_is_not_parsed_as_a_network_id(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        for sport in ("ncaabb", "mlb"):
+            response = client.get(f"/{sport}/networks/summary")
+            assert response.status_code == 200
+            body = response.json()
+            assert body["sport"].casefold() == sport
+            assert body["totalNetworks"] == 1
+            assert body["networksByTrainingYear"] == [
+                {"year": 2020, "networkCount": 1},
+                {"year": 2021, "networkCount": 1},
+            ]
+            assert body["networksByTrainingYears"] == [
+                {"years": [2020, 2021], "networkCount": 1}
+            ]
+            assert body["networksByEvaluationYears"] == [
+                {"years": [2024], "networkCount": 1}
+            ]
+        assert client.get("/ncaabb/networks/summary?x=1").status_code == 400

@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -11,7 +12,7 @@ def test_batch_iteration_limit_default_and_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("SPORTSNET_MAX_BATCH_ITERATIONS", raising=False)
-    assert AppSettings(_env_file=None).max_batch_iterations == 2000
+    assert AppSettings(_env_file=None).max_batch_iterations == 10000
     monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "300")
     assert AppSettings(_env_file=None).max_batch_iterations == 300
 
@@ -20,6 +21,24 @@ def test_training_log_level_defaults_to_info() -> None:
     settings = AppSettings(_env_file=None)
 
     assert settings.training_log_level == "INFO"
+
+
+def test_event_database_defaults_to_resource_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SPORTSNET_EVENT_DATABASE", raising=False)
+    settings = AppSettings(_env_file=None, resource_root=tmp_path)
+
+    assert settings.event_database == tmp_path / "events.sqlite"
+
+
+def test_event_database_override_wins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "other.sqlite"))
+    settings = AppSettings(_env_file=None, resource_root=tmp_path)
+
+    assert settings.event_database == tmp_path / "other.sqlite"
 
 
 def test_training_log_level_can_be_set_from_environment(

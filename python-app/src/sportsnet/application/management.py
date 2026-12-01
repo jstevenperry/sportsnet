@@ -35,7 +35,6 @@ class ManagementService:
         message: str = "",
         correlation_id: str | None = None,
         elapsed_time_millis: int | None = None,
-        network_descriptor: dict[str, object] | None = None,
         additional_context: dict[str, object] | None = None,
     ) -> ManagementEvent:
         if not isinstance(management_event_type, ManagementEventType):
@@ -53,7 +52,6 @@ class ManagementService:
             host_name=(host_name or self.host_name).strip(),
             message=message,
             elapsed_time_millis=elapsed_time_millis,
-            network_descriptor=network_descriptor,
             additional_context=additional_context or {},
         )
         if not event.host_name:

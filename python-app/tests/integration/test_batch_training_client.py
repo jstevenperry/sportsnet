@@ -104,6 +104,62 @@ def test_submission_error_is_reported(server) -> None:
     assert "invalid batch" in result.stderr
 
 
+@pytest.mark.parametrize(
+    "base_url", ["http://127.0.0.1", "http://127.0.0.1:1", "http://127.0.0.1:"]
+)
+def test_separate_port_applies_to_submission_and_monitoring(server, base_url) -> None:
+    httpd, handler = server
+    handler.events = [
+        {
+            "eventId": "end",
+            "managementEventType": "TRAIN_NETWORK_BATCH_END",
+            "additionalContext": {
+                "failed": 0,
+                "cancelled": 0,
+                "persisted": 1,
+                "completedBelowThreshold": 0,
+            },
+        }
+    ]
+    result = _run_client(
+        httpd, "--base-url", base_url, "--port", str(httpd.server_address[1]), "--wait"
+    )
+    assert result.returncode == 0, result.stderr
+    assert handler.requests[0][0] == "/ncaabb/networks/batch"
+    assert handler.requests[1][0].startswith("/management/searchEvents?")
+
+
+def test_separate_port_with_default_base_url(server) -> None:
+    httpd, handler = server
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(CLIENT),
+            "--port",
+            str(httpd.server_address[1]),
+            "--sport",
+            "ncaabb",
+            "--request",
+            str(SAMPLE),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert handler.requests[0][0] == "/ncaabb/networks/batch"
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "-1", "abc"])
+def test_invalid_port_is_rejected(server, port) -> None:
+    httpd, handler = server
+    result = _run_client(httpd, "--port", port)
+    assert result.returncode == 2
+    assert "must be an integer from 1 to 65535" in result.stderr
+    assert handler.requests == []
+
+
 def test_invalid_submission_response_is_rejected(server) -> None:
     httpd, handler = server
     handler.submission_body = {"batchTrainingRunId": "not-a-uuid"}

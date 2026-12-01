@@ -1,13 +1,11 @@
-"""Filesystem model pairs with a rebuildable SQLite descriptor index."""
+"""Filesystem network pairs; each ``{id}.json`` manifest is the network record."""
 
 import json
 import os
 import re
 import shutil
-import sqlite3
 import tempfile
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,23 +42,7 @@ class FilesystemModelRepository:
     def __init__(self, root: Path, backend: ArtifactBackend) -> None:
         self.root = root.resolve()
         self.backend = backend
-        self.index_path = self.root / "descriptor-index.sqlite"
         self.root.mkdir(parents=True, exist_ok=True)
-        with self._connection() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS flat_models (
-                    model_id TEXT PRIMARY KEY,
-                    sport TEXT NOT NULL,
-                    descriptor_json TEXT NOT NULL,
-                    manifest_path TEXT NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS idx_flat_models_sport "
-                "ON flat_models(sport, model_id)"
-            )
 
     def persist_model(
         self,
@@ -106,7 +88,11 @@ class FilesystemModelRepository:
         _fsync_directory(self.root)
         final_artifact = sport_root / f"{model_id}.model.keras"
         final_manifest = sport_root / f"{model_id}.json"
-        if final_artifact.exists() or final_manifest.exists():
+        if (
+            final_artifact.exists()
+            or final_manifest.exists()
+            or self._id_in_any_sport(model_id)
+        ):
             raise RepositoryError("model identifier already exists")
         temporary = Path(tempfile.mkdtemp(prefix=".model-write-", dir=sport_root))
         artifact_published = manifest_published = False
@@ -119,7 +105,7 @@ class FilesystemModelRepository:
                     "backend failed to save model artifact"
                 ) from error
             _fsync_file(artifact_path)
-            descriptor = _descriptor(
+            report = _network_report(
                 model_id=model_id,
                 sport=sport,
                 schema=schema,
@@ -176,7 +162,7 @@ class FilesystemModelRepository:
                 "correlationId": correlation_id,
                 "createdAt": datetime.now(UTC).isoformat(),
                 "applicationVersion": "0.1.0",
-                "descriptor": descriptor,
+                "networkReport": report,
             }
             manifest_path = temporary / "manifest.json"
             manifest_path.write_text(
@@ -204,89 +190,81 @@ class FilesystemModelRepository:
                     "saved artifact returned invalid probe predictions"
                 )
             try:
-                with self._connection() as connection:
-                    connection.execute("BEGIN IMMEDIATE")
-                    if connection.execute(
-                        "SELECT 1 FROM flat_models WHERE model_id = ?", (model_id,)
-                    ).fetchone():
-                        raise RepositoryError("model identifier already exists")
-                    try:
-                        os.link(artifact_path, final_artifact)
-                        artifact_published = True
-                        os.link(manifest_path, final_manifest)
-                        manifest_published = True
-                    except FileExistsError as error:
-                        raise RepositoryError(
-                            "model identifier already exists"
-                        ) from error
-                    _fsync_directory(sport_root)
-                    connection.execute(
-                        """
-                        INSERT INTO flat_models
-                        (model_id, sport, descriptor_json, manifest_path)
-                        VALUES (?, ?, ?, ?)
-                        """,
-                        (
-                            model_id,
-                            sport,
-                            json.dumps(
-                                descriptor,
-                                allow_nan=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ),
-                            str(final_manifest),
-                        ),
-                    )
-            except sqlite3.Error as error:
-                raise RepositoryError(
-                    "model publication or descriptor index update failed"
-                ) from error
+                try:
+                    os.link(artifact_path, final_artifact)
+                    artifact_published = True
+                    os.link(manifest_path, final_manifest)
+                    manifest_published = True
+                except FileExistsError as error:
+                    raise RepositoryError("model identifier already exists") from error
+                _fsync_directory(sport_root)
             except OSError as error:
                 raise RepositoryError("model file publication failed") from error
-            return descriptor
+            return report
         finally:
             if artifact_published and not manifest_published:
                 final_artifact.unlink()
             if temporary.exists():
                 shutil.rmtree(temporary)
 
-    def get_descriptor(self, model_id: str, sport: str) -> Mapping[str, object] | None:
-        with self._connection() as connection:
-            row = connection.execute(
-                "SELECT descriptor_json FROM flat_models "
-                "WHERE model_id = ? AND lower(sport) = lower(?)",
-                (model_id, sport),
-            ).fetchone()
-        return json.loads(row[0]) if row else None
-
-    def list_descriptors(self, sport: str) -> tuple[Mapping[str, object], ...]:
-        with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT descriptor_json FROM flat_models WHERE lower(sport) = lower(?) "
-                "ORDER BY model_id ASC",
-                (sport,),
-            ).fetchall()
-        return tuple(json.loads(row[0]) for row in rows)
-
-    def load(
-        self, model_id: str, sport: str, schema: SportSchema | None = None
-    ) -> ModelHandle:
-        descriptor = self.get_descriptor(model_id, sport)
-        if descriptor is None:
-            raise NotFoundError(f"unknown persisted model: {model_id}")
+    def get_network(self, model_id: str, sport: str) -> Mapping[str, object] | None:
         _validate_path_segment(model_id, "model id")
+        if not (self._sport_root(sport) / f"{model_id}.json").is_file():
+            return None
+        return _manifest_mapping(self.read_manifest(model_id, sport), "networkReport")
+
+    def list_networks(self, sport: str) -> tuple[Mapping[str, object], ...]:
+        """Return reports for every complete, readable network in ``sport``."""
         sport_root = self._sport_root(sport)
-        manifest_path = sport_root / f"{model_id}.json"
+        if not sport_root.is_dir():
+            return ()
+        reports: list[Mapping[str, object]] = []
+        for manifest_path in sorted(sport_root.glob("*.json")):
+            model_id = manifest_path.name.removesuffix(".json")
+            if not (sport_root / f"{model_id}.model.keras").is_file():
+                continue
+            try:
+                manifest = self.read_manifest(model_id, sport)
+                reports.append(_manifest_mapping(manifest, "networkReport"))
+            except (NotFoundError, RepositoryError, ValueError):
+                continue
+        return tuple(reports)
+
+    def list_all_networks(self) -> tuple[Mapping[str, object], ...]:
+        """Return reports for every complete, readable network in every sport."""
+        if not self.root.is_dir():
+            return ()
+        reports: list[Mapping[str, object]] = []
+        for sport_root in sorted(self.root.iterdir()):
+            if sport_root.is_dir() and re.fullmatch(r"[A-Za-z0-9_-]+", sport_root.name):
+                reports.extend(self.list_networks(sport_root.name))
+        return tuple(reports)
+
+    def read_manifest(self, model_id: str, sport: str) -> dict[str, Any]:
+        """Read only the model's ``{id}.json`` metadata, without loading the model."""
+        _validate_path_segment(model_id, "model id")
+        manifest_path = self._sport_root(sport) / f"{model_id}.json"
+        if not manifest_path.is_file():
+            raise NotFoundError(f"unknown persisted model: {model_id}")
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise RepositoryError("model manifest is missing or corrupt") from error
+        if not isinstance(manifest, dict):
+            raise RepositoryError("model manifest is missing or corrupt")
         if (
             manifest.get("modelId") != model_id
             or str(manifest.get("sport", "")).casefold() != sport.casefold()
         ):
             raise RepositoryError("model identity does not match its manifest")
+        return manifest
+
+    def load(
+        self, model_id: str, sport: str, schema: SportSchema | None = None
+    ) -> ModelHandle:
+        sport_root = self._sport_root(sport)
+        manifest = self.read_manifest(model_id, sport)
+        report = _manifest_mapping(manifest, "networkReport")
         if (
             manifest.get("artifactFormat") != "keras-v1"
             or manifest.get("artifactVersion") != 1
@@ -335,83 +313,21 @@ class FilesystemModelRepository:
             or not _valid_preprocessor(preprocessor, spec.layout[0])
         ):
             raise RepositoryError("model artifact produced invalid shape or state")
-        return ModelHandle(descriptor, manifest, model, preprocessor, spec)
+        return ModelHandle(report, manifest, model, preprocessor, spec)
 
-    def rebuild_index(self, sport: str) -> tuple[str, ...]:
-        sport_root = self._sport_root(sport)
-        valid: list[tuple[str, str, str]] = []
-        invalid: list[str] = []
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            manifests = sorted(sport_root.glob("*.json"))
-            for manifest_path in manifests:
-                model_id = manifest_path.name.removesuffix(".json")
-                artifact_path = sport_root / f"{model_id}.model.keras"
-                try:
-                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                    if not isinstance(manifest, dict):
-                        raise ValueError("manifest must be an object")
-                    manifest_sport = _manifest_string(manifest, "sport")
-                    if manifest_sport.casefold() != sport.casefold():
-                        raise ValueError("manifest sport does not match directory")
-                    _validate_path_segment(model_id, "model id")
-                    if (
-                        manifest.get("modelId") != model_id
-                        or not artifact_path.is_file()
-                    ):
-                        raise ValueError("manifest identity or artifact mismatch")
-                    _validate_bundle(manifest, artifact_path, self.backend)
-                    descriptor = _manifest_mapping(manifest, "descriptor")
-                    if (
-                        descriptor.get("networkId") != model_id
-                        or descriptor.get("networkType") != manifest_sport
-                        or descriptor.get("networkSaved") is not True
-                    ):
-                        raise ValueError("descriptor identity mismatch")
-                    valid.append(
-                        (
-                            model_id,
-                            json.dumps(descriptor, allow_nan=False, sort_keys=True),
-                            str(manifest_path),
-                        )
-                    )
-                except (OSError, ValueError, KeyError, TypeError, ValidationError):
-                    invalid.append(model_id)
-            for artifact_path in sorted(sport_root.glob("*.model.keras")):
-                model_id = artifact_path.name.removesuffix(".model.keras")
-                if not (sport_root / f"{model_id}.json").is_file():
-                    invalid.append(model_id)
-            connection.execute(
-                "DELETE FROM flat_models WHERE lower(sport) = lower(?)", (sport,)
-            )
-            connection.executemany(
-                "INSERT INTO flat_models "
-                "(model_id, sport, descriptor_json, manifest_path) "
-                "VALUES (?, ?, ?, ?)",
-                [
-                    (model_id, sport, descriptor, path)
-                    for model_id, descriptor, path in valid
-                ],
-            )
-        return tuple(invalid)
+    def _id_in_any_sport(self, model_id: str) -> bool:
+        if not self.root.is_dir():
+            return False
+        return any(
+            (sport_root / f"{model_id}.json").exists()
+            or (sport_root / f"{model_id}.model.keras").exists()
+            for sport_root in self.root.iterdir()
+            if sport_root.is_dir()
+        )
 
     def _sport_root(self, sport: str) -> Path:
         _validate_path_segment(sport, "sport")
         return self.root / sport.upper()
-
-    @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.index_path, timeout=5.0)
-        try:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA foreign_keys=ON")
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
 
 def _validate_path_segment(value: str, label: str) -> None:
@@ -423,53 +339,6 @@ def _feature_hash(names: tuple[str, ...]) -> str:
     import hashlib
 
     return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()
-
-
-def _validate_bundle(
-    manifest: Mapping[str, object],
-    artifact_path: Path,
-    backend: ArtifactBackend,
-) -> None:
-    if (
-        manifest.get("artifactFormat") != "keras-v1"
-        or manifest.get("artifactVersion") != 1
-    ):
-        raise ValueError("unsupported artifact format")
-    if manifest.get("backend") != backend.identity:
-        raise ValueError("backend/runtime version mismatch")
-    feature_names = _manifest_strings(manifest, "featureNames")
-    if manifest.get("featureNamesHash") != _feature_hash(feature_names):
-        raise ValueError("feature schema hash mismatch")
-    output_classes = _manifest_ints(manifest, "outputClasses")
-    spec = _model_spec_from_manifest(_manifest_mapping(manifest, "modelSpec"))
-    if (
-        len(spec.layout) < 3
-        or spec.layout[0] != len(feature_names)
-        or spec.layout[-1] != len(output_classes)
-        or spec.output_classes != output_classes
-    ):
-        raise ValueError("model architecture does not match manifest schema")
-    preprocessor_data = _manifest_mapping(manifest, "preprocessor")
-    preprocessor = Preprocessor(
-        method=_manifest_string(preprocessor_data, "method"),
-        offsets=tuple(_manifest_numbers(preprocessor_data, "offsets")),
-        scales=tuple(_manifest_numbers(preprocessor_data, "scales")),
-        constant_columns=_manifest_bools(preprocessor_data, "constant_columns"),
-    )
-    if not _valid_preprocessor(preprocessor, spec.layout[0]):
-        raise ValueError("preprocessor state is invalid for model input")
-    try:
-        model = backend.load(artifact_path, spec)
-        predictions = backend.predict_scores(
-            model, np.zeros((1, spec.layout[0]), dtype=np.float64)
-        )
-    except Exception as error:
-        raise ValueError("artifact failed reload validation") from error
-    if (
-        predictions.shape != (1, len(output_classes))
-        or not np.isfinite(predictions).all()
-    ):
-        raise ValueError("artifact returned invalid probe predictions")
 
 
 def _valid_preprocessor(preprocessor: Preprocessor, width: int) -> bool:
@@ -489,7 +358,7 @@ def _valid_preprocessor(preprocessor: Preprocessor, width: int) -> bool:
     )
 
 
-def _descriptor(
+def _network_report(
     *,
     model_id: str,
     sport: str,

@@ -1,6 +1,7 @@
 """Compatibility management API for durable event history."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -24,9 +25,6 @@ class EventRequestDto(BaseModel):
     elapsed_time_millis: int | None = Field(
         default=None, alias="elapsedTimeMillis", ge=0
     )
-    network_descriptor: dict[str, Any] | None = Field(
-        default=None, alias="networkDescriptor"
-    )
     additional_context: dict[str, Any] = Field(
         default_factory=dict, alias="additionalContext"
     )
@@ -44,7 +42,6 @@ def create_management_router(dependencies: Any) -> APIRouter:
             message=body.message,
             correlation_id=str(body.correlation_id) if body.correlation_id else None,
             elapsed_time_millis=body.elapsed_time_millis,
-            network_descriptor=body.network_descriptor,
             additional_context=body.additional_context,
         )
         return _event_wire(event)
@@ -112,7 +109,14 @@ def create_management_router(dependencies: Any) -> APIRouter:
             event_types=event_types or (),
             most_recent_n=most_recent_n,
         )
-        return _summarize(events)
+        reports = dependencies.models.list_all_networks()
+        if sport is not None:
+            reports = tuple(
+                report
+                for report in reports
+                if str(report.get("networkType", "")).casefold() == sport.casefold()
+            )
+        return _summarize(events, reports)
 
     return router
 
@@ -128,7 +132,6 @@ def _event_wire(event: ManagementEvent) -> dict[str, object]:
         "systemTimeMillis": event.system_time_millis,
         "systemTimestamp": local_time,
         "elapsedTimeMillis": event.elapsed_time_millis,
-        "networkDescriptor": event.network_descriptor,
         "sport": event.sport,
         "serviceId": event.service_id,
         "hostName": event.host_name,
@@ -137,23 +140,34 @@ def _event_wire(event: ManagementEvent) -> dict[str, object]:
     }
 
 
-def _summarize(events: tuple[ManagementEvent, ...]) -> list[dict[str, object]]:
+def _summarize(
+    events: tuple[ManagementEvent, ...],
+    reports: tuple[Mapping[str, object], ...],
+) -> list[dict[str, object]]:
     grouped: dict[str, list[ManagementEvent]] = defaultdict(list)
     for event in events:
         grouped[event.correlation_id].append(event)
     return [
-        _summary(correlation_id, grouped[correlation_id])
+        _summary(
+            correlation_id,
+            grouped[correlation_id],
+            [
+                report
+                for report in reports
+                if report.get("batchTrainingRunId") == correlation_id
+            ],
+        )
         for correlation_id in sorted(grouped)
     ]
 
 
-def _summary(correlation_id: str, events: list[ManagementEvent]) -> dict[str, object]:
+def _summary(
+    correlation_id: str,
+    events: list[ManagementEvent],
+    reports: list[Mapping[str, object]] | None = None,
+) -> dict[str, object]:
+    reports = reports or []
     events.sort(key=lambda event: (event.system_time_millis, event.event_id))
-    descriptors = [
-        event.network_descriptor
-        for event in events
-        if event.network_descriptor is not None
-    ]
     metric_fields = {
         "networkAccuracy": "networkAccuracy",
         "networkPrecision": "networkPrecision",
@@ -162,7 +176,7 @@ def _summary(correlation_id: str, events: list[ManagementEvent]) -> dict[str, ob
         "realNetworkAccuracy": "realNetworkAccuracy",
     }
     values = {
-        field: _metric_values(events, key) for field, key in metric_fields.items()
+        field: _metric_values(reports, key) for field, key in metric_fields.items()
     }
     started = next(
         (
@@ -178,7 +192,7 @@ def _summary(correlation_id: str, events: list[ManagementEvent]) -> dict[str, ob
         events[0],
     )
     finished = events[-1]
-    saved = sum(bool(item.get("networkSaved")) for item in descriptors)
+    saved = sum(bool(report.get("networkSaved")) for report in reports)
     iteration_events = [
         event
         for event in events
@@ -219,18 +233,10 @@ def _summary(correlation_id: str, events: list[ManagementEvent]) -> dict[str, ob
         total = sum(value for value, _ in metrics)
         result[f"total{title}"] = total
         result[f"average{average_title}"] = total / len(metrics) if metrics else 0
-        highest = (
-            max(metrics, key=lambda item: (item[0], -item[1].system_time_millis))
-            if metrics
-            else None
-        )
-        lowest = (
-            min(metrics, key=lambda item: (item[0], item[1].system_time_millis))
-            if metrics
-            else None
-        )
-        result[f"highest{title}Event"] = _event_wire(highest[1]) if highest else None
-        result[f"lowest{title}Event"] = _event_wire(lowest[1]) if lowest else None
+        highest = max(metrics, key=lambda item: item[0]) if metrics else None
+        lowest = min(metrics, key=lambda item: item[0]) if metrics else None
+        result[f"highest{title}Event"] = dict(highest[1]) if highest else None
+        result[f"lowest{title}Event"] = dict(lowest[1]) if lowest else None
     ordered_iterations = sorted(
         iteration_events,
         key=lambda event: (
@@ -268,14 +274,11 @@ def _status(events: list[ManagementEvent]) -> str:
 
 
 def _metric_values(
-    events: list[ManagementEvent], key: str
-) -> list[tuple[float, ManagementEvent]]:
-    result: list[tuple[float, ManagementEvent]] = []
-    for event in events:
-        descriptor = event.network_descriptor
-        if descriptor is None:
-            continue
-        value = descriptor.get(key)
+    reports: list[Mapping[str, object]], key: str
+) -> list[tuple[float, Mapping[str, object]]]:
+    result: list[tuple[float, Mapping[str, object]]] = []
+    for report in reports:
+        value = report.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            result.append((float(value), event))
+            result.append((float(value), report))
     return result

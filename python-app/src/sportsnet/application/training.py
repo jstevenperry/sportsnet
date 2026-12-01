@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from threading import Event
 from typing import Any, Protocol
 
@@ -111,7 +111,7 @@ class TrainingRequest:
 class TrainingOutcome:
     status: str
     model_id: str
-    descriptor: Mapping[str, object] | None
+    report: Mapping[str, object] | None
     metrics: ClassificationMetrics | None
     epochs: int
     stop_reason: str
@@ -119,7 +119,6 @@ class TrainingOutcome:
     training_metrics: ClassificationMetrics
     training_loss: float
     classes: tuple[int, ...]
-    report: Mapping[str, object] = field(default_factory=dict)
 
 
 class TrainingService:
@@ -176,7 +175,6 @@ class TrainingService:
             management_event_type=ManagementEventType.TRAIN_NETWORK_START,
             sport=schema.sport_id,
             correlation_id=correlation_id,
-            network_descriptor={"networkId": model_id},
             message="training started",
         )
         try:
@@ -194,7 +192,6 @@ class TrainingService:
                 management_event_type=ManagementEventType.TRAIN_NETWORK_END,
                 sport=schema.sport_id,
                 correlation_id=correlation_id,
-                network_descriptor={"networkId": model_id},
                 message="training cancelled",
                 elapsed_time_millis=_elapsed(start_time),
             )
@@ -205,7 +202,6 @@ class TrainingService:
                     management_event_type=ManagementEventType.EXCEPTION,
                     sport=schema.sport_id,
                     correlation_id=correlation_id,
-                    network_descriptor={"networkId": model_id},
                     message="training failed",
                     elapsed_time_millis=_elapsed(start_time),
                 )
@@ -216,7 +212,6 @@ class TrainingService:
             management_event_type=ManagementEventType.TRAIN_NETWORK_END,
             sport=schema.sport_id,
             correlation_id=correlation_id,
-            network_descriptor=dict(outcome.descriptor) if outcome.descriptor else None,
             message=outcome.status,
             elapsed_time_millis=_elapsed(start_time),
             additional_context={
@@ -371,10 +366,21 @@ class TrainingService:
         if last_training_metrics is None:
             raise ValidationError("training ended without training metrics")
         if not should_save:
+            unsaved_report = _unsaved_report(
+                model_id=model_id,
+                schema=schema,
+                request=request,
+                stop_reason=stop_reason,
+                epochs=epochs,
+                training_error=training_error,
+                training_metrics=last_training_metrics,
+                metrics=metrics,
+                elapsed_time_millis=_elapsed(start_time),
+            )
             return TrainingOutcome(
                 "completed_below_threshold",
                 model_id,
-                None,
+                unsaved_report,
                 metrics,
                 epochs,
                 stop_reason,
@@ -382,21 +388,10 @@ class TrainingService:
                 last_training_metrics,
                 epoch_result.loss,
                 schema.output_classes,
-                _unsaved_report(
-                    model_id=model_id,
-                    schema=schema,
-                    request=request,
-                    stop_reason=stop_reason,
-                    epochs=epochs,
-                    training_error=training_error,
-                    training_metrics=last_training_metrics,
-                    metrics=metrics,
-                    elapsed_time_millis=_elapsed(start_time),
-                ),
             )
         if metrics is None:
             raise ValidationError("training ended without evaluation metrics")
-        descriptor = self.models.persist_model(
+        report = self.models.persist_model(
             model_id=model_id,
             sport=schema.sport_id,
             schema=schema,
@@ -425,7 +420,7 @@ class TrainingService:
         return TrainingOutcome(
             "persisted",
             model_id,
-            descriptor,
+            report,
             metrics,
             epochs,
             stop_reason,

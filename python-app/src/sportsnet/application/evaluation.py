@@ -90,7 +90,7 @@ class EvaluationService:
                 scores.tolist(),
                 schema.output_classes,
             )
-            result = dict(loaded.descriptor)
+            result = dict(loaded.report)
             result.update(
                 {
                     "yearsToEvaluateNetwork": [evaluation_year],
@@ -120,6 +120,5 @@ class EvaluationService:
             correlation_id=correlation_id,
             message="model evaluation completed",
             elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
-            network_descriptor=result,
         )
         return result

@@ -28,8 +28,8 @@ framework, the NCAA basketball and MLB sport modules, resource/data access,
 model storage, and management-event responsibilities. Sport modules remain
 separate internally; the deployment MAY select one sport application at a
 time. The application includes resource/data access and management-event
-responsibilities in the same deployment. Resource files, properties, model
-artifacts, indexes, and reindex operations use in-process repositories.
+responsibilities in the same deployment. Resource files, properties, and model artifacts use in-process repositories.
+Networks are discovered from their JSON manifests; no database indexes them.
 Preserve the NCAA basketball API, MLB APIs, and management API defined in the
 interface specification.
 

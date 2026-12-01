@@ -29,6 +29,8 @@ class TournamentData(Protocol):
 
 
 class TournamentModels(Protocol):
+    def read_manifest(self, model_id: str, sport: str) -> Mapping[str, object]: ...
+
     def load(self, model_id: str, sport: str, schema: SportSchema) -> ModelHandle: ...
 
 
@@ -134,13 +136,18 @@ class TournamentService:
             season = self.data.load_tournament_season(schema.sport_id, year)
             teams = _validate_season(season, schema, year)
             aggregated = {team: 0.0 for team in teams}
+            team_names = sorted(teams)
+            matrix = np.asarray([teams[name].features for name in team_names])
             valid_models = 0
-            total = len(model_ids)
+            eligible_ids = self._eligible_model_ids(
+                model_ids, schema, year, correlation_id
+            )
+            total = len(eligible_ids)
             loop_started = time.monotonic()
-            for position, model_id in enumerate(model_ids, start=1):
+            for position, model_id in enumerate(eligible_ids, start=1):
                 model_started = time.monotonic()
                 used = self._score_model(
-                    model_id, schema, teams, aggregated, year, correlation_id
+                    model_id, schema, team_names, matrix, aggregated, correlation_id
                 )
                 valid_models += int(used)
                 now = time.monotonic()
@@ -181,13 +188,65 @@ class TournamentService:
         )
         return output
 
+    def _eligible_model_ids(
+        self,
+        model_ids: Sequence[str],
+        schema: SportSchema,
+        year: int,
+        correlation_id: str,
+    ) -> tuple[str, ...]:
+        """Filter on manifest metadata only, before any model is loaded."""
+        eligible: list[str] = []
+        for model_id in model_ids:
+            try:
+                manifest = self.models.read_manifest(model_id, schema.sport_id)
+            except (NotFoundError, RepositoryError) as error:
+                self._warn(
+                    correlation_id, schema.sport_id, model_id, str(error), log=False
+                )
+                continue
+            if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
+                self._warn(
+                    correlation_id,
+                    schema.sport_id,
+                    model_id,
+                    "sport mismatch",
+                    log=False,
+                )
+                continue
+            ineligible = _year_ineligibility(
+                manifest, year, self.allow_evaluation_years_for_prediction
+            )
+            if ineligible is not None:
+                self._warn(
+                    correlation_id, schema.sport_id, model_id, ineligible, log=False
+                )
+                continue
+            eligible.append(model_id)
+        logger.info(
+            "Simulation %s: %d of %d requested networks are eligible; %d dropped",
+            year,
+            len(eligible),
+            len(model_ids),
+            len(model_ids) - len(eligible),
+        )
+        if not eligible:
+            message = (
+                f"no valid networks available for the {year} {schema.sport_id} "
+                f"simulation: none of the {len(model_ids)} requested networks "
+                "passed validation"
+            )
+            logger.error("Simulation %s: %s", year, message)
+            raise ValidationError(message)
+        return tuple(eligible)
+
     def _score_model(
         self,
         model_id: str,
         schema: SportSchema,
-        teams: Mapping[str, SeasonData],
+        team_names: Sequence[str],
+        matrix: NDArray[Any],
         aggregated: dict[str, float],
-        year: int,
         correlation_id: str,
     ) -> bool:
         try:
@@ -197,22 +256,11 @@ class TournamentService:
             return False
         model = loaded.model
         preprocessor = loaded.preprocessor
-        manifest = loaded.manifest
-        if str(manifest.get("sport", "")).casefold() != schema.sport_id.casefold():
-            self._warn(correlation_id, schema.sport_id, model_id, "sport mismatch")
-            return False
-        ineligible = _year_ineligibility(
-            manifest, year, self.allow_evaluation_years_for_prediction
-        )
-        if ineligible is not None:
-            self._warn(correlation_id, schema.sport_id, model_id, ineligible)
-            return False
-        matrix = np.asarray([teams[name].features for name in sorted(teams)])
         prepared = preprocessor.transform(matrix.tolist())
         predictions = np.asarray(
             self.backend.predict_scores(model, prepared), dtype=np.float64
         )
-        expected_shape = (len(teams), schema.output_width)
+        expected_shape = (len(team_names), schema.output_width)
         if predictions.shape != expected_shape or not np.isfinite(predictions).all():
             self._warn(
                 correlation_id,
@@ -233,7 +281,7 @@ class TournamentService:
                 "predictions are not valid class probabilities",
             )
             return False
-        for index, team in enumerate(sorted(teams)):
+        for index, team in enumerate(team_names):
             distance = sum(
                 float(probability) * (class_index + self.distance_factor)
                 for class_index, probability in enumerate(predictions[index])
@@ -242,7 +290,13 @@ class TournamentService:
         return True
 
     def _warn(
-        self, correlation_id: str, sport: str, model_id: str, reason: str
+        self,
+        correlation_id: str,
+        sport: str,
+        model_id: str,
+        reason: str,
+        *,
+        log: bool = True,
     ) -> None:
         self.management.create(
             management_event_type=ManagementEventType.EXCEPTION,
@@ -251,7 +305,8 @@ class TournamentService:
             message="tournament model skipped",
             additional_context={"networkId": model_id, "reason": reason},
         )
-        logger.warning("Simulation skipping network %s: %s", model_id, reason)
+        if log:
+            logger.warning("Simulation skipping network %s: %s", model_id, reason)
 
 
 def _format_duration(seconds: float) -> str:

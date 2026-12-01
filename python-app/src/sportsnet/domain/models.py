@@ -27,7 +27,7 @@ class TrainingEpochResult:
 
 @dataclass(frozen=True, slots=True)
 class ModelHandle:
-    descriptor: Mapping[str, object]
+    report: Mapping[str, object]
     manifest: Mapping[str, object]
     model: object
     preprocessor: Preprocessor

@@ -7,7 +7,8 @@ import pytest
 from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentPlugin, TournamentService
-from sportsnet.domain.errors import ValidationError
+from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
+from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
@@ -30,14 +31,17 @@ class _Models:
         self.calls = 0
         self.years: dict[str, dict[str, object]] = {}
 
-    def load(self, model_id: str, sport: str, schema: SportSchema):
-        self.calls += 1
+    def read_manifest(self, model_id: str, sport: str):
         years = self.years.get(
             model_id, {"trainingYears": [2020], "evaluationYears": [2021]}
         )
+        return {"sport": sport, **years}
+
+    def load(self, model_id: str, sport: str, schema: SportSchema):
+        self.calls += 1
         return SimpleNamespace(
-            descriptor={"networkId": model_id},
-            manifest={"sport": sport, **years},
+            report={"networkId": model_id},
+            manifest=self.read_manifest(model_id, sport),
             model=object(),
             preprocessor=SimpleNamespace(transform=lambda rows: np.asarray(rows)),
         )
@@ -145,22 +149,68 @@ def test_tournament_can_allow_evaluation_year_prediction(tmp_path: Path) -> None
     assert "2.0000" in result
 
 
-def test_tournament_logs_progress_and_year_skips(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_tournament_logs_one_drop_summary_before_progress(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service, _, models = _service(tmp_path)
-    models.years = {"a-bad": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    models.years = {
+        "bad-train": {"trainingYears": [2024], "evaluationYears": [2021]},
+        "bad-eval": {"trainingYears": [2020], "evaluationYears": [2024]},
+        "wrong-sport": {"sport": "other"},
+    }
+    read_manifest = models.read_manifest
+
+    def read_with_errors(model_id: str, sport: str):
+        if model_id == "missing":
+            raise NotFoundError("missing manifest")
+        if model_id == "corrupt":
+            raise RepositoryError("corrupt manifest")
+        return read_manifest(model_id, sport)
+
+    monkeypatch.setattr(models, "read_manifest", read_with_errors)
     with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
         service.run(
-            "synthetic", {"networkIds": ["a-bad", "b-ok"], "tournamentYear": 2024}
+            "synthetic",
+            {
+                "networkIds": [
+                    "bad-train",
+                    "bad-eval",
+                    "wrong-sport",
+                    "missing",
+                    "corrupt",
+                    "good",
+                    "bad-train",
+                ],
+                "tournamentYear": 2024,
+            },
         )
     messages = [record.getMessage() for record in caplog.records]
-    assert any("a-bad" in m and "is a training year" in m for m in messages)
-    assert any(
-        "network 1 of 2" in m and "skipped" in m and "estimated remaining 00:00:00" in m
-        for m in messages
+    assert len(messages) == 2
+    assert messages[0] == (
+        "Simulation 2024: 1 of 6 requested networks are eligible; 5 dropped"
     )
-    assert any("network 2 of 2" in m and "used" in m for m in messages)
+    assert "network 1 of 1 (good) used" in messages[1]
+    assert "estimated remaining 00:00:00" in messages[1]
+    assert models.calls == 1
+    events = service.management.search(event_types=(ManagementEventType.EXCEPTION,))
+    assert {event.additional_context["networkId"] for event in events} == {
+        "bad-train",
+        "bad-eval",
+        "wrong-sport",
+        "missing",
+        "corrupt",
+    }
+
+
+def test_tournament_logs_zero_drops(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    service, _, _ = _service(tmp_path)
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        service.run("synthetic", {"networkIds": ["good"], "tournamentYear": 2024})
+    assert caplog.records[0].getMessage() == (
+        "Simulation 2024: 1 of 1 requested networks are eligible; 0 dropped"
+    )
 
 
 def test_format_duration() -> None:
@@ -168,3 +218,57 @@ def test_format_duration() -> None:
 
     assert _format_duration(3725.4) == "01:02:05"
     assert _format_duration(-1) == "00:00:00"
+
+
+def test_tournament_filters_on_metadata_before_loading_any_model(
+    tmp_path: Path,
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {
+        "bad-train": {"trainingYears": [2024], "evaluationYears": [2021]},
+        "bad-eval": {"trainingYears": [2020], "evaluationYears": [2024]},
+    }
+    service.run(
+        "synthetic",
+        {"networkIds": ["bad-train", "bad-eval", "good"], "tournamentYear": 2024},
+    )
+    assert models.calls == 1
+
+
+def test_tournament_reports_when_no_networks_are_available(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    service, _, models = _service(tmp_path)
+    models.years = {"a": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        with pytest.raises(ValidationError, match="no valid networks available"):
+            service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
+    assert models.calls == 0
+    assert any(
+        "0 of 1 requested networks are eligible; 1 dropped" in r.getMessage()
+        for r in caplog.records
+    )
+    assert any("no valid networks available" in r.getMessage() for r in caplog.records)
+
+
+def test_tournament_still_warns_about_scoring_failures(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, models = _service(tmp_path)
+    load = models.load
+
+    def load_with_error(model_id: str, sport: str, schema: SportSchema):
+        if model_id == "broken":
+            raise RepositoryError("invalid artifact")
+        return load(model_id, sport, schema)
+
+    monkeypatch.setattr(models, "load", load_with_error)
+    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+        service.run(
+            "synthetic", {"networkIds": ["broken", "good"], "tournamentYear": 2024}
+        )
+    messages = [record.getMessage() for record in caplog.records]
+    assert (
+        "Simulation 2024: 2 of 2 requested networks are eligible; 0 dropped" in messages
+    )
+    assert "Simulation skipping network broken: invalid artifact" in messages

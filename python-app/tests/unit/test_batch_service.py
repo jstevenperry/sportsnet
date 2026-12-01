@@ -121,7 +121,7 @@ def test_batch_id_is_assigned_before_enqueue_and_capacity_is_bounded(
     assert training.correlations == ["batch-1"]
 
 
-def test_default_batch_iteration_limit_accepts_2000_and_rejects_2001(
+def test_default_batch_iteration_limit_accepts_10000_and_rejects_10001(
     tmp_path: Path,
 ) -> None:
     training = _BlockingTraining()
@@ -130,13 +130,13 @@ def test_default_batch_iteration_limit_accepts_2000_and_rejects_2001(
         management=ManagementService(SQLiteEventStore(tmp_path / "events.sqlite")),
     )
     try:
-        accepted = service.submit(_request(), number_of_iterations=2000)
-        assert accepted["numberOfBatchIterations"] == 2000
+        accepted = service.submit(_request(), number_of_iterations=10000)
+        assert accepted["numberOfBatchIterations"] == 10000
         assert training.started.wait(timeout=1)
         with pytest.raises(
-            ValidationError, match=r"batch iterations must be in \[1, 2000\]"
+            ValidationError, match=r"batch iterations must be in \[1, 10000\]"
         ):
-            service.submit(_request(), number_of_iterations=2001)
+            service.submit(_request(), number_of_iterations=10001)
     finally:
         service.shutdown(timeout_seconds=0.01)
         training.release.set()
@@ -328,7 +328,7 @@ def test_batch_logs_iteration_position_and_results(
         "  Lowest accuracy:                  50.00% (network model-1)\n"
         "  Mean accuracy:                    50.00%\n"
         "  Median accuracy:                  50.00%\n"
-        "  Total training time (ms):         3750\n"
+        "  Total training time (HH:MM:SS):   00:00:04\n"
         "  Average time per iteration (ms):  1875.00"
     )
     end = next(
@@ -667,7 +667,7 @@ def test_batch_total_includes_failed_iterations(
         "Iterations started:               2" in message
         and "Networks saved:                   1" in message
         and "Failed:                           1" in message
-        and "Total training time (ms):         3000" in message
+        and "Total training time (HH:MM:SS):   00:00:03" in message
         and "Average time per iteration (ms):  1500.00" in message
         for message in messages
     )
@@ -716,3 +716,36 @@ def test_batch_logs_evaluation_threshold_rejection(
     assert "Training: error=" not in message
     assert "Training loss=" not in message
     assert "Evaluation confusion matrix:" in message
+
+
+def test_format_duration_renders_hh_mm_ss() -> None:
+    from sportsnet.application.batch import _format_duration
+
+    assert _format_duration(22554.567) == "06:15:55"
+    assert _format_duration(3725.4) == "01:02:05"
+    assert _format_duration(0) == "00:00:00"
+    assert _format_duration(-1) == "00:00:00"
+
+
+def test_estimate_remaining_waits_for_enough_data() -> None:
+    from sportsnet.application.batch import _estimate_remaining
+
+    assert _estimate_remaining(completed=1, remaining=99, total_seconds=50) == (
+        "not enough data (ETA starts after 10 iterations)"
+    )
+    assert _estimate_remaining(completed=10, remaining=90, total_seconds=500) == (
+        "not enough data (ETA starts after 10 iterations)"
+    )
+
+
+def test_estimate_remaining_uses_average_iteration_time() -> None:
+    from sportsnet.application.batch import _estimate_remaining
+
+    # 11 iterations at 100s each -> 90 remaining = 9000s = 02:30:00
+    assert (
+        _estimate_remaining(completed=11, remaining=90, total_seconds=1100)
+        == "02:30:00"
+    )
+    assert _estimate_remaining(completed=20, remaining=0, total_seconds=2000) == (
+        "00:00:00"
+    )

@@ -33,7 +33,7 @@ class BatchService:
         management: ManagementService,
         max_workers: int = 1,
         queue_capacity: int = 10,
-        max_iterations: int = 2000,
+        max_iterations: int = 10000,
         continue_on_failure: bool = False,
         id_factory: Callable[[], str] | None = None,
     ) -> None:
@@ -212,7 +212,8 @@ class BatchService:
                         "Batch iteration completed run_id=%s sport=%s "
                         "iteration=%d/%d remaining=%d status=%s model_id=%s "
                         "epochs=%d stop_reason=%s layout=%s "
-                        "iteration_elapsed_ms=%d total_training_elapsed_ms=%d\n%s",
+                        "iteration_elapsed_ms=%d total_training_elapsed_ms=%d "
+                        "estimated_time_remaining=%s\n%s",
                         run_id,
                         request.sport_id,
                         iteration,
@@ -225,6 +226,11 @@ class BatchService:
                         "x".join(map(str, outcome.layout)),
                         elapsed_time_millis,
                         int(total_iteration_seconds * 1000),
+                        _estimate_remaining(
+                            completed=iteration,
+                            remaining=iterations - iteration,
+                            total_seconds=total_iteration_seconds,
+                        ),
                         _iteration_metrics(outcome, request),
                     )
                 except TrainingCancelled:
@@ -322,7 +328,7 @@ class BatchService:
                 "  Lowest accuracy:                  %s\n"
                 "  Mean accuracy:                    %s\n"
                 "  Median accuracy:                  %s\n"
-                "  Total training time (ms):         %d\n"
+                "  Total training time (HH:MM:SS):   %s\n"
                 "  Average time per iteration (ms):  %s",
                 run_id,
                 request.sport_id,
@@ -353,7 +359,7 @@ class BatchService:
                 _format_extreme(accuracy.lowest_accuracy, accuracy.lowest_id),
                 _format_accuracy(accuracy.mean),
                 _format_accuracy(accuracy.median),
-                int(total_iteration_seconds * 1000),
+                _format_duration(total_iteration_seconds),
                 (
                     f"{average_iteration_millis:.2f}"
                     if average_iteration_millis is not None
@@ -466,6 +472,27 @@ def _batch_accuracy(
         mean=statistics.fmean(values),
         median=statistics.median(values),
     )
+
+
+def _format_duration(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+# Average time per iteration is too noisy to estimate from before this point.
+ETA_MIN_COMPLETED_ITERATIONS = 10
+
+
+def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+    if completed <= ETA_MIN_COMPLETED_ITERATIONS:
+        return (
+            "not enough data "
+            f"(ETA starts after {ETA_MIN_COMPLETED_ITERATIONS} iterations)"
+        )
+    average_seconds = total_seconds / completed
+    return _format_duration(average_seconds * remaining)
 
 
 def _format_accuracy(value: float | None) -> str:
