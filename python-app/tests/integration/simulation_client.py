@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -18,6 +19,18 @@ def _positive_float(value: str) -> float:
     return result
 
 
+def _port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "must be an integer from 1 to 65535"
+        ) from error
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("must be an integer from 1 to 65535")
+    return port
+
+
 def _get_json(url: str, timeout: float) -> object:
     request = Request(url, headers={"Accept": "application/json"})
     with urlopen(request, timeout=timeout) as response:
@@ -30,6 +43,11 @@ def main() -> int:
         "--base-url",
         default="http://127.0.0.1:8287",
         help="Sportsnet server origin (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--port",
+        type=_port,
+        help="Server port; overrides any port in --base-url",
     )
     parser.add_argument("--sport", choices=("ncaabb", "mlb"), required=True)
     parser.add_argument(
@@ -47,6 +65,19 @@ def main() -> int:
     args = parser.parse_args()
 
     base_url = args.base_url.rstrip("/")
+    if args.port is not None:
+        try:
+            parts = urlsplit(base_url)
+            if not parts.scheme or not parts.hostname:
+                raise ValueError("must include a scheme and hostname")
+            netloc = parts.netloc
+            if parts.port is not None:
+                netloc = netloc.rsplit(":", 1)[0]
+            elif netloc.endswith(":"):
+                netloc = netloc[:-1]
+            base_url = urlunsplit(parts._replace(netloc=f"{netloc}:{args.port}"))
+        except ValueError as error:
+            parser.error(f"invalid --base-url: {error}")
     sport_url = f"{base_url}/{args.sport}"
     try:
         years = _get_json(f"{sport_url}/tournamentYears", args.timeout)

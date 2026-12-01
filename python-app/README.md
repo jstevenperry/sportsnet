@@ -345,6 +345,7 @@ sport, specify a tournament year listed by `/{sport}/tournamentYears`:
 ```sh
 uv run python tests/integration/simulation_client.py \
   --sport ncaabb \
+  --port 8287 \
   --tournament-year 2024
 ```
 
