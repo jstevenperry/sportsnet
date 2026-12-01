@@ -322,7 +322,7 @@ class BatchService:
                 "  Lowest accuracy:                  %s\n"
                 "  Mean accuracy:                    %s\n"
                 "  Median accuracy:                  %s\n"
-                "  Total training time (ms):         %d\n"
+                "  Total training time (HH:MM:SS):   %s\n"
                 "  Average time per iteration (ms):  %s",
                 run_id,
                 request.sport_id,
@@ -353,7 +353,7 @@ class BatchService:
                 _format_extreme(accuracy.lowest_accuracy, accuracy.lowest_id),
                 _format_accuracy(accuracy.mean),
                 _format_accuracy(accuracy.median),
-                int(total_iteration_seconds * 1000),
+                _format_duration(total_iteration_seconds),
                 (
                     f"{average_iteration_millis:.2f}"
                     if average_iteration_millis is not None
@@ -466,6 +466,13 @@ def _batch_accuracy(
         mean=statistics.fmean(values),
         median=statistics.median(values),
     )
+
+
+def _format_duration(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 def _format_accuracy(value: float | None) -> str:

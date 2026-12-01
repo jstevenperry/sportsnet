@@ -328,7 +328,7 @@ def test_batch_logs_iteration_position_and_results(
         "  Lowest accuracy:                  50.00% (network model-1)\n"
         "  Mean accuracy:                    50.00%\n"
         "  Median accuracy:                  50.00%\n"
-        "  Total training time (ms):         3750\n"
+        "  Total training time (HH:MM:SS):   00:00:04\n"
         "  Average time per iteration (ms):  1875.00"
     )
     end = next(
@@ -667,7 +667,7 @@ def test_batch_total_includes_failed_iterations(
         "Iterations started:               2" in message
         and "Networks saved:                   1" in message
         and "Failed:                           1" in message
-        and "Total training time (ms):         3000" in message
+        and "Total training time (HH:MM:SS):   00:00:03" in message
         and "Average time per iteration (ms):  1500.00" in message
         for message in messages
     )
@@ -716,3 +716,12 @@ def test_batch_logs_evaluation_threshold_rejection(
     assert "Training: error=" not in message
     assert "Training loss=" not in message
     assert "Evaluation confusion matrix:" in message
+
+
+def test_format_duration_renders_hh_mm_ss() -> None:
+    from sportsnet.application.batch import _format_duration
+
+    assert _format_duration(22554.567) == "06:15:55"
+    assert _format_duration(3725.4) == "01:02:05"
+    assert _format_duration(0) == "00:00:00"
+    assert _format_duration(-1) == "00:00:00"

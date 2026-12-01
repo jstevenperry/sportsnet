@@ -1,6 +1,6 @@
 {
-  "yearsToTrainNetwork": [2010, 2012, 2013, 2014, 2015, 2016, 2017, 2020, 2021, 2022, 2024, 2025],
-  "yearsToEvaluateNetwork": [2011, 2018],
+  "yearsToTrainNetwork": [2010, 2011, 2013, 2014, 2015, 2016, 2018, 2020, 2021, 2022, 2024, 2025],
+  "yearsToEvaluateNetwork": [2012, 2017],
   "numberOfBatchIterations": 2000,
   "networkStructureAlgorithm": "TAPERED_TREE",
   "numberOfHiddenLayers": 7,
