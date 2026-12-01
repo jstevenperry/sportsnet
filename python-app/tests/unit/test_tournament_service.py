@@ -1,3 +1,5 @@
+import gc
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -87,6 +89,59 @@ def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -
     assert result == (
         'Rank,Team Name,Tournament Score\n1,"Beta, Club",4.0000\n2,Alpha,0.0000\n'
     )
+
+
+def test_tournament_collects_cyclic_models_between_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, models = _service(tmp_path)
+    references: list[weakref.ReferenceType] = []
+    load = models.load
+
+    class CyclicModel:
+        def __init__(self) -> None:
+            self.cycle = self
+
+    def load_cyclic(model_id: str, sport: str, schema: SportSchema):
+        assert all(reference() is None for reference in references)
+        handle = load(model_id, sport, schema)
+        handle.model = CyclicModel()
+        references.append(weakref.ref(handle.model))
+        return handle
+
+    monkeypatch.setattr(models, "load", load_cyclic)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        service.run(
+            "synthetic", {"networkIds": ["a", "b"], "tournamentYear": 2024}
+        )
+        assert len(references) == 2
+        assert all(reference() is None for reference in references)
+    finally:
+        if was_enabled:
+            gc.enable()
+        gc.collect()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_tournament_collects_after_skipped_or_failed_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail: bool
+) -> None:
+    service, _, models = _service(tmp_path)
+    collections: list[int] = []
+    monkeypatch.setattr(gc, "collect", lambda: collections.append(models.calls) or 0)
+
+    def fail_load(model_id: str, sport: str, schema: SportSchema):
+        models.calls += 1
+        if fail:
+            raise RuntimeError("unexpected failure")
+        raise RepositoryError("invalid artifact")
+
+    monkeypatch.setattr(models, "load", fail_load)
+    with pytest.raises(RuntimeError if fail else ValidationError):
+        service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
+    assert collections == [1]
 
 
 def test_tournament_rejects_missing_plugin_before_model_inference(

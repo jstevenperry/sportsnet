@@ -474,22 +474,6 @@ def _log_training_summary(
 ) -> None:
     if training_metrics is None:
         raise ValidationError("training ended without training metrics")
-    if stop_reason == "maximum_epochs_reached":
-        logger.info(
-            "Network training did not reach the error target sport=%s model_id=%s "
-            "correlation_id=%s epoch=%d/%d training_error=%.6f "
-            "max_network_error=%.6f\nTraining confusion matrix:\n%s",
-            sport,
-            model_id,
-            correlation_id,
-            epochs,
-            max_epochs,
-            training_error,
-            max_network_error,
-            confusion_matrix_table(training_metrics, classes),
-        )
-    if not logger.isEnabledFor(logging.DEBUG):
-        return
     lines = [
         f"Network training completed sport={sport} model_id={model_id} "
         f"correlation_id={correlation_id} epoch={epochs}/{max_epochs}",
@@ -524,7 +508,7 @@ def _log_training_summary(
                 + confusion_matrix_table(evaluation_metrics, classes),
             )
         )
-    logger.debug("%s", "\n".join(lines))
+    logger.info("%s", "\n".join(lines))
 
 
 def _validate_dataset(
