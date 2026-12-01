@@ -43,7 +43,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 | --- | --- |
 | `SPORTSNET_PORT` | HTTP port for the REST server (default `8287`; valid range `1–65535`). |
 | `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
-| `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database. |
+| `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
 | `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
 | `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; `DEBUG` adds progress at the training reporting intervals and detailed single-network summaries. |
 | `SPORTSNET_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
@@ -53,11 +53,13 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 `Networks/MLB`):
 
 - `<UUID>.model.keras`: the trained Keras model.
-- `<UUID>.json`: its descriptor and manifest (settings, metrics, and the
+- `<UUID>.json`: its network report and manifest (settings, metrics, and the
   training and evaluation years).
 
-`Networks/descriptor-index.sqlite` is a rebuildable search index over these
-files.
+Networks are discovered by scanning these JSON files. The SQLite database at
+`SPORTSNET_EVENT_DATABASE` stores management events only and holds no model
+information. Stale `Networks/descriptor-index.sqlite` files from earlier versions
+are unused and can be deleted.
 
 ## Concepts
 

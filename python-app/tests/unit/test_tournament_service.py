@@ -40,7 +40,7 @@ class _Models:
     def load(self, model_id: str, sport: str, schema: SportSchema):
         self.calls += 1
         return SimpleNamespace(
-            descriptor={"networkId": model_id},
+            report={"networkId": model_id},
             manifest=self.read_manifest(model_id, sport),
             model=object(),
             preprocessor=SimpleNamespace(transform=lambda rows: np.asarray(rows)),

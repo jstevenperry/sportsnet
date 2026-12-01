@@ -15,10 +15,13 @@ from sportsnet.sports.registry import SportRegistry
 
 
 class _Models:
-    def list_descriptors(self, sport: str):
+    def list_networks(self, sport: str):
         return ({"networkId": "saved-1", "networkSaved": True},)
 
-    def get_descriptor(self, model_id: str, sport: str):
+    def list_all_networks(self):
+        return self.list_networks("")
+
+    def get_network(self, model_id: str, sport: str):
         return None
 
 
@@ -30,7 +33,6 @@ class _Training:
         self.request = request
         return SimpleNamespace(
             status="completed_below_threshold",
-            descriptor=None,
             report={"networkId": "m-1", "networkSaved": False, "trainingError": 0.4},
         )
 

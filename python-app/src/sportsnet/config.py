@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +16,7 @@ class AppSettings(BaseSettings):
     bind_host: str = "127.0.0.1"
     port: int = Field(default=8287, ge=1, le=65535)
     resource_root: Path = Path("resources")
-    event_database: Path = Path("var/events.sqlite")
+    event_database: Path | None = None
     performance_threshold: float = Field(default=70.0, ge=0, le=100)
     max_request_body_bytes: int = Field(default=1_048_576, gt=0)
     shutdown_deadline_seconds: float = Field(default=30.0, gt=0)
@@ -31,6 +31,13 @@ class AppSettings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def default_event_database(self) -> "AppSettings":
+        # Defaults to the resource root unless SPORTSNET_EVENT_DATABASE is set.
+        if self.event_database is None:
+            self.event_database = self.resource_root / "events.sqlite"
+        return self
 
     @property
     def model_root(self) -> Path:

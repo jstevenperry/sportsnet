@@ -165,7 +165,6 @@ def _event_to_dict(event: ManagementEvent) -> dict[str, object]:
         "managementEventType": event.management_event_type.value,
         "systemTimeMillis": event.system_time_millis,
         "elapsedTimeMillis": event.elapsed_time_millis,
-        "networkDescriptor": event.network_descriptor,
         "sport": event.sport,
         "serviceId": event.service_id,
         "hostName": event.host_name,
@@ -186,6 +185,5 @@ def _event_from_json(value: str) -> ManagementEvent:
         host_name=payload["hostName"],
         message=payload["message"],
         elapsed_time_millis=payload["elapsedTimeMillis"],
-        network_descriptor=payload["networkDescriptor"],
         additional_context=payload["additionalContext"],
     )

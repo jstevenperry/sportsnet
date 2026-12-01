@@ -19,8 +19,8 @@ def test_production_sport_schemas_and_explicit_year_manifests() -> None:
     assert NCAABB.feature_names[21] == "opponent_points_per_game_legacy_duplicate"
     assert NCAABB.feature_names[21] != NCAABB.feature_names[4]
     assert NCAABB.output_classes == tuple(range(7))
-    assert NCAABB.season_years == tuple(range(2009, 2019)) + tuple(range(2020, 2025))
-    assert NCAABB.training_years == tuple(range(2010, 2019)) + tuple(range(2020, 2024))
+    assert NCAABB.season_years == tuple(range(2009, 2019)) + tuple(range(2020, 2026))
+    assert NCAABB.training_years == tuple(range(2010, 2019)) + tuple(range(2020, 2026))
 
     assert len(MLB.feature_names) == 78
     assert MLB.output_classes == tuple(range(6))

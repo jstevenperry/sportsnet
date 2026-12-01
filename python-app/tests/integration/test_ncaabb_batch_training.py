@@ -224,7 +224,7 @@ def test_batch_trains_and_persists_each_ncaabb_network(
     assert len(model_ids) == 2
     listed = client.get("/ncaabb/networks")
     assert listed.status_code == 200
-    assert {descriptor["networkId"] for descriptor in listed.json()} == model_ids
+    assert {network["networkId"] for network in listed.json()} == model_ids
     for iteration in iterations:
         context = iteration["additionalContext"]
         model_id = context["networkId"]

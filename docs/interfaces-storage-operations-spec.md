@@ -17,8 +17,8 @@ into generic training, persistence, or event services.
 ### 1.1 Route policy
 
 The application exposes the NCAA basketball API, MLB API, and management API.
-Season data, properties, templates, network artifacts, metadata indexes, and
-reindex operations use in-process repositories and services.
+Season data, properties, templates, and network artifacts use in-process
+repositories and services. Networks are discovered from their JSON manifests.
 
 The API MUST preserve the legacy route spelling and JSON field names specified
 below. The handler MUST return a stable error body and status code; do not
@@ -143,7 +143,7 @@ tournament workflows as well as by these routes.
 An event body includes:
 
 `serviceId`, `eventId`, `correlationId`, `managementEventType`,
-`systemTimeMillis`, `elapsedTimeMillis`, `networkDescriptor`, `sport`,
+`systemTimeMillis`, `elapsedTimeMillis`, `sport`,
 `hostName`, `message`, and `additionalContext`. Require a valid event type and
 non-empty host name when accepting externally posted events. Internally, the
 application MUST generate consistent host/service identity and event time.
@@ -197,7 +197,7 @@ Each summary is grouped by correlation ID and includes:
 - total and average elapsed batch-iteration time;
 - number of saved models;
 - total and average accuracy, precision, recall, F1, and composite score;
-- lowest/highest event for each reported metric;
+- lowest/highest network report for each reported metric (by `networkId`);
 - fastest/slowest iteration event.
 
 The legacy summary wire field names are `serviceId`, `correlationId`, `sport`,
@@ -281,24 +281,23 @@ to a fabricated empty matrix or `"NO DATA"` sentinel for internal consumers.
 
 Required methods are equivalent to:
 
-- `persist_model(qualified model) -> persisted descriptor` (the name is illustrative; it MUST differ from the backend's weight-saving method);
-- `load(id) -> descriptor + backend model + preprocessor`;
-- `get_descriptor(id)`;
-- `list_descriptors(sport, filters)`;
-- `rebuild_index(sport)` as an internal command/maintenance operation.
+- `persist_model(qualified model) -> network report` (the name is illustrative; it MUST differ from the backend's weight-saving method);
+- `load(id) -> report + backend model + preprocessor`;
+- `get_network(sport, id)`;
+- `list_networks(sport)` and `list_all_networks()`, both reading JSON manifests from the resource directory.
 
 The repository contains persisted models only. Training models that do not
 meet the evaluation accuracy threshold are discarded after their outcome is
 recorded; they MUST NOT be returned or retained after the training request.
 
-Reindexing MUST be idempotent and MUST NOT delete the only valid index before
-replacement indexes have been built and validated. Preserve atomicity and
-report corrupt/unsupported artifacts individually.
+There is no model index or rebuild step. Discovery is performed by scanning the
+resource directory, so networks are always current with the files on disk.
 
 Each artifact MUST include:
 
 - artifact format and schema version;
 - model UUID, sport/type, resolved architecture, and model input/output shape;
+  (the manifest field is `networkReport`);
 - backend name/version and required runtime compatibility;
 - feature schema version and ordered feature names/hash;
 - output class order;
@@ -309,17 +308,21 @@ Each artifact MUST include:
   threshold decision, timestamps, and source application version.
 
 Store the model at `SPORTSNET_RESOURCE_ROOT/Networks/<SPORT>/<uuid>.model.keras`
-and the per-model JSON index/manifest at
+and the per-model JSON network report/manifest at
 `SPORTSNET_RESOURCE_ROOT/Networks/<SPORT>/<uuid>.json`, where `SPORT` is the
 uppercase sport code.
-The JSON contains the complete descriptor as well as the manifest fields above.
+The JSON contains the complete network report as well as the manifest fields above.
 Write both to temporary paths, fsync where supported, validate the model by
 reloading, then publish the model and finally the JSON as the completion
-marker, without overwriting existing files. Publish a SQLite search-index row
-only after both files are complete. Serialize publishing with reindexing.
-Incomplete pairs MUST remain undiscoverable and be reported by reindexing;
-complete unindexed pairs MUST be recoverable. Model lookup by sport and UUID
-MUST verify that artifact identity matches its manifest.
+marker, without overwriting existing files. Incomplete pairs MUST remain
+undiscoverable. Model lookup by sport and UUID MUST verify that artifact
+identity matches its manifest.
+
+The SQLite database defaults to `SPORTSNET_RESOURCE_ROOT/events.sqlite` and
+MAY be overridden with `SPORTSNET_EVENT_DATABASE`. It stores management events
+only. It
+MUST NOT contain model descriptors, network reports, or model metadata. Legacy
+`networkDescriptor` keys in old event rows are ignored on read.
 
 Existing artifacts are DL4J `.zip` archives with an embedded
 `network.parameters` descriptor and JSON indexes in a separate directory. These may be
@@ -340,7 +343,7 @@ configuration and reported operationally; do not silently lose events on
 restart.
 
 Never use an unbounded in-memory event list in a long-lived application.
-Event insertion and search-index updates MUST be atomic from callers'
+Event insertion and search MUST be atomic from callers'
 perspective. Concurrent creates/searches MUST be safe. Preserve insertion
 ordering by timestamp plus a stable ID tie-breaker.
 

@@ -1,11 +1,11 @@
-"""Aggregate metrics over persisted network descriptors."""
+"""Aggregate metrics over persisted network reports."""
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
 
 
 def summarize_networks(
-    sport: str, descriptors: Iterable[Mapping[str, object]]
+    sport: str, reports: Iterable[Mapping[str, object]]
 ) -> dict[str, object]:
     """Count networks overall, per single year, and per exact year collection.
 
@@ -19,10 +19,10 @@ def summarize_networks(
     evaluation_years: Counter[int] = Counter()
     training_sets: Counter[tuple[int, ...]] = Counter()
     evaluation_sets: Counter[tuple[int, ...]] = Counter()
-    for descriptor in descriptors:
+    for report in reports:
         total += 1
-        training = _years(descriptor.get("yearsToTrainNetwork"))
-        evaluation = _years(descriptor.get("yearsToEvaluateNetwork"))
+        training = _years(report.get("yearsToTrainNetwork"))
+        evaluation = _years(report.get("yearsToEvaluateNetwork"))
         training_years.update(training)
         evaluation_years.update(evaluation)
         training_sets[training] += 1

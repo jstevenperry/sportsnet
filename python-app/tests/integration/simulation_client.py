@@ -96,23 +96,23 @@ def main() -> int:
             )
             return 1
 
-        descriptors = _get_json(f"{sport_url}/networks", args.timeout)
-        if not isinstance(descriptors, list) or not all(
-            isinstance(descriptor, dict) for descriptor in descriptors
+        networks = _get_json(f"{sport_url}/networks", args.timeout)
+        if not isinstance(networks, list) or not all(
+            isinstance(network, dict) for network in networks
         ):
-            print("Unexpected network descriptors response.", file=sys.stderr)
+            print("Unexpected networks response.", file=sys.stderr)
             return 1
         network_ids: list[str] = []
-        for descriptor in descriptors:
-            network_id = descriptor.get("networkId")
+        for network in networks:
+            network_id = network.get("networkId")
             try:
-                if descriptor.get("networkSaved") is not True or not isinstance(
+                if network.get("networkSaved") is not True or not isinstance(
                     network_id, str
                 ):
-                    raise ValueError("descriptor is not a persisted network")
+                    raise ValueError("network is not a persisted network")
                 network_id = str(UUID(network_id))
             except ValueError as error:
-                print(f"Invalid network descriptor: {error}.", file=sys.stderr)
+                print(f"Invalid network: {error}.", file=sys.stderr)
                 return 1
             if network_id not in network_ids:
                 network_ids.append(network_id)

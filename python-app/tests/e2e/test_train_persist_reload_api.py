@@ -102,17 +102,17 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
                 "seed": 7,
             },
         )
-        descriptor = response.json()
+        network = response.json()
         simulation = client.post(
             "/synthetic/simulations",
-            json={"networkIds": [descriptor["networkId"]], "tournamentYear": 2022},
+            json={"networkIds": [network["networkId"]], "tournamentYear": 2022},
         )
     assert response.status_code == 200
-    assert descriptor["networkSaved"] is True
+    assert network["networkSaved"] is True
     assert simulation.status_code == 200
     assert simulation.text.startswith("Rank,Team Name,Tournament Score\n")
     assert "Alpha" in simulation.text and "Beta" in simulation.text
-    model_id = descriptor["networkId"]
+    model_id = network["networkId"]
 
     restarted_models = FilesystemModelRepository(model_root, KerasBackend())
     restarted_management = ManagementService(SQLiteEventStore(event_path))
@@ -121,7 +121,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         loaded.model, loaded.preprocessor.transform([[0.5, 0.5]])
     )
     assert predictions.shape == (1, 2)
-    assert restarted_models.get_descriptor(model_id, "synthetic") is not None
+    assert restarted_models.get_network(model_id, "synthetic") is not None
     assert len(restarted_management.list_all()) >= 2
     restarted_evaluation = EvaluationService(
         registry=registry,

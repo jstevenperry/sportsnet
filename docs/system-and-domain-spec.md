@@ -147,13 +147,13 @@ directory, using a layout equivalent to:
 <base>/<SPORT>/data/<YEAR>/<file>
 <base>/<SPORT>/data/<sport-level-file>
 <base>/<SPORT>/<network-directory>/<model-artifact>
-<base>/<SPORT>/<network-index-directory>/<descriptor-index>
 ```
 
 `SPORT` is the uppercase sport code (`NCAABB` in this application). The
 Python implementation uses `<resource-root>/Networks/<SPORT>/<uuid>.model.keras`
-and `<resource-root>/Networks/<SPORT>/<uuid>.json` for model and
-descriptor/manifest. A rebuildable SQLite search index is stored in Networks.
+and `<resource-root>/Networks/<SPORT>/<uuid>.json` for the model and its JSON
+network report/manifest. Networks are discovered by scanning those JSON files;
+no database indexes them.
 All reads and writes MUST go through repository interfaces.
 Tournament template resources currently use:
 

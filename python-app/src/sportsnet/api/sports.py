@@ -104,31 +104,27 @@ def create_sport_router(
 
     @router.get("/networks", dependencies=[Depends(unknown_query_parameters(set()))])
     def list_networks() -> tuple[Mapping[str, object], ...]:
-        return dependencies.models.list_descriptors(sport_id)
+        return dependencies.models.list_networks(sport_id)
 
     # Declared before /networks/{network_id} so "summary" is not parsed as a UUID.
     @router.get(
         "/networks/summary", dependencies=[Depends(unknown_query_parameters(set()))]
     )
     def summarize_saved_networks() -> dict[str, object]:
-        return summarize_networks(
-            sport_id, dependencies.models.list_descriptors(sport_id)
-        )
+        return summarize_networks(sport_id, dependencies.models.list_networks(sport_id))
 
     @router.get(
         "/networks/{network_id}",
         dependencies=[Depends(unknown_query_parameters(set()))],
     )
     def get_network(network_id: UUID) -> Mapping[str, object] | None:
-        return dependencies.models.get_descriptor(str(network_id), sport_id)
+        return dependencies.models.get_network(str(network_id), sport_id)
 
     @router.post("/networks", dependencies=[Depends(unknown_query_parameters(set()))])
     def train_network(body: TrainingRequestDto) -> Mapping[str, object]:
         schema = dependencies.registry.get(sport_id)
         request = _to_training_request(body, sport_id, schema, settings)
         outcome = dependencies.training.train(request)
-        if outcome.status == "persisted" and outcome.descriptor is not None:
-            return outcome.descriptor
         return outcome.report
 
     @router.post(

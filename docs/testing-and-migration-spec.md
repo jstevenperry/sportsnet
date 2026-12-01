@@ -120,15 +120,14 @@ Use temporary roots and synthetic fixtures to verify:
   documented invalidation/TTL/capacity semantics;
 - repository and integration tests MUST use small synthetic fixtures and MUST
   not require external production datasets;
-- model save/load preserves model identity, descriptor, manifest, preprocessing,
+- model save/load preserves model identity, network report, manifest, preprocessing,
   and predictions; corrupted, truncated, unsupported-version, and mismatched
   identity artifacts fail explicitly;
-- write failure leaves no discoverable partial model; reindex is idempotent
-  and does not destroy valid existing indexes on failure;
+- write failure leaves no discoverable partial model;
 - model and JSON files use exactly `Networks/<SPORT>/<uuid>.model.keras` and
   `Networks/<SPORT>/<uuid>.json`, with uppercase sport codes; test sport
-  isolation, collision handling, incomplete pairs, index reconstruction and
-  publication/reindex concurrency;
+  isolation, collision handling, incomplete pairs, and discovery of networks
+  from the JSON manifests;
 - event insertion/search/indexing are atomic and concurrent, with retention
   and restart semantics matching the selected storage mode.
 

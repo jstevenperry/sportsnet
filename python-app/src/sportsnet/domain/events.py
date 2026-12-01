@@ -33,5 +33,4 @@ class ManagementEvent:
     host_name: str
     message: str
     elapsed_time_millis: int | None = None
-    network_descriptor: dict[str, object] | None = None
     additional_context: dict[str, object] = field(default_factory=dict)

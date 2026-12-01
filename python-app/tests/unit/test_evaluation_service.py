@@ -20,7 +20,7 @@ class _Data:
 class _Models:
     def load(self, model_id: str, sport: str, schema: SportSchema):
         return SimpleNamespace(
-            descriptor={"networkId": model_id, "networkAccuracy": 0.1},
+            report={"networkId": model_id, "networkAccuracy": 0.1},
             manifest={"sport": sport},
             model=object(),
             preprocessor=Preprocessor.fit([[1.0], [2.0]], "NORMALIZER_STANDARDIZE"),
@@ -32,7 +32,7 @@ class _Backend:
         return np.asarray([[0.9, 0.1], [0.1, 0.9]])
 
 
-def test_evaluation_uses_saved_preprocessor_and_does_not_mutate_descriptor(
+def test_evaluation_uses_saved_preprocessor_and_does_not_mutate_report(
     tmp_path: Path,
 ) -> None:
     schema = SportSchema(

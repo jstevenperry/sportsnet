@@ -61,7 +61,7 @@ documented in an architecture decision before implementation:
 | ML API | Keras 3 with the TensorFlow backend | Keras owns model layers, optimizer integration, `.keras` model serialization, and inference. |
 | Numeric arrays | NumPy | Typed, finite arrays at the domain/backend boundary. |
 | CSV | Python standard-library `csv` | Preserve quoted-field behavior and produce source-located parser errors. Do not rely on implicit pandas type inference. |
-| Durable storage | SQLite via Python `sqlite3` | Transactional event store and rebuildable descriptor index; connection-per-operation, WAL mode, foreign keys, and a configured busy timeout. |
+| Durable storage | SQLite via Python `sqlite3` | Transactional management-event store only (no model data); connection-per-operation, WAL mode, foreign keys, and a configured busy timeout. |
 | Configuration | Pydantic Settings (or an equivalent typed settings layer) | Load environment/configuration, validate once at startup, and expose redacted diagnostics. |
 | Tests | pytest | Unit, integration, API, and end-to-end suites; no production credentials or network access. |
 | Packaging/lint | `pyproject.toml`, a lockfile, Ruff, and a static type checker | Reproducible install, lint, formatting, and type-check commands documented in the repository. |
@@ -176,7 +176,7 @@ Define typed domain records/protocols for at least:
 - `SportModule`: stable ID/display name, versioned feature schema, output
   class order, parsers/repositories, explicit supported-year manifests,
   validators, aliases, and optional tournament plugins;
-- `NetworkDescriptor`: ID, sport, resolved dimensions/layout, year splits,
+- `NetworkReport`: ID, sport, resolved dimensions/layout, year splits,
   preprocessing and training settings, metrics, outcome, and timestamps;
 - `ModelManifest`: artifact format/version, model ID, sport/schema identities,
   Keras/TensorFlow/runtime versions, architecture, preprocessing parameters,
@@ -495,19 +495,21 @@ optional bounded cache of loaded persisted models is out of scope for v1.
 
 ### 6.2 Keras artifact and atomic repository
 
-Store each persisted model and its JSON descriptor/manifest under its
+Store each persisted model and its JSON report/manifest under its
 uppercase sport directory, without UUID subdirectories:
 
 ```text
 <resource-root>/Networks/
-  descriptor-index.sqlite
   <SPORT>/
     <model-uuid>.model.keras
     <model-uuid>.json
 ```
 
-The JSON file is both the per-model index and the backend-neutral manifest.
-It MUST preserve the complete returned descriptor and include the full contract in
+The JSON file is the source of truth and the backend-neutral manifest. Networks
+are discovered by scanning `<resource-root>/Networks/<SPORT>/*.json` (with its
+matching `.model.keras`). No database stores model information; the SQLite
+database holds management events only.
+It MUST preserve the complete network report (`networkReport`) and include the full contract in
 the interfaces/storage spec: artifact/schema versions, UUID and sport,
 ordered feature names/hash, output classes, exact architecture, backend and
 runtime versions, preprocessing type/state, years, seed, resolved optimizer
@@ -524,30 +526,24 @@ Saving MUST be reader-atomic:
    identity, shapes, preprocessor, and finite predictions;
 5. publish the model without overwriting an existing file, then publish the
    JSON without overwriting; the JSON is the completion marker;
-6. add the descriptor to the SQLite index in a transaction, serialized with
-   reindexing and other publications.
+6. the JSON is the completion marker; no database row is written.
 
-Do not publish an index row before a valid artifact exists. On failure,
-remove only the operation's specific temporary artifacts; never delete
-another model or prior valid artifact. An incomplete pair MUST remain
-undiscoverable; an unindexed complete pair MUST be recoverable by reindexing.
-Reindexing MUST report incomplete or invalid pairs individually. A same-ID
-collision across sports MUST fail without overwriting.
+Publication MUST NOT overwrite an existing model ID, including a same-ID
+collision in another sport directory. On failure, remove only the operation's
+specific temporary artifacts; never delete another model or prior valid
+artifact. An incomplete pair (model without JSON, or JSON without model) MUST
+remain undiscoverable and be skipped by listing.
 
 Loading MUST verify UUID, sport, schema hash/version, output classes,
 dimensions, Keras/backend compatibility, fitted preprocessor, and finite
 predictions before returning a model handle. Reject corrupt, truncated,
 unknown-version, mismatched, or unsupported artifacts with typed errors.
-Listing MUST use descriptors/index metadata and MUST NOT load model weights.
-Reindex MUST scan and validate individual manifests, be idempotent, report
-bad artifacts individually, and never destroy the only valid index before a
-replacement index is validated.
+Listing MUST read only JSON manifests and MUST NOT load model weights. Unreadable
+or mismatched manifests are skipped individually.
 
-The SQLite descriptor index MAY share the event database. Use transactional
-tables and indexes for model UUID, sport, and sortable metadata. The
-filesystem artifact is the source of truth; index reconstruction must be
-possible from valid JSON files and their model artifacts. Legacy DL4J archives
-are not loadable by this application; do not claim compatibility or mutate them.
+Legacy DL4J archives are not loadable by this application; do not claim
+compatibility or mutate them. Legacy `Networks/descriptor-index.sqlite` files
+are obsolete and unused.
 
 ### 6.3 Bounded batch jobs
 
@@ -631,10 +627,10 @@ by default/invalid-config tests.
 
 Runtime state MUST NOT be committed. The default model root
 (`resources/Networks/`, derived from the default resource root) and
-the default SQLite event database (`var/events.sqlite`, plus its `-wal`,
+the default SQLite event database (`resources/events.sqlite`, plus its `-wal`,
 `-shm`, and journal companions) are generated at runtime relative to
-`python-app/`. `python-app/.gitignore` MUST ignore `resources/Networks/` and `var/*`
-(together with virtual environments, tool caches, build output, and coverage
+`python-app/`. `python-app/.gitignore` MUST ignore `resources/Networks/` and
+`resources/events.sqlite*` (together with virtual environments, tool caches, build output, and coverage
 artifacts). If the configured defaults change, the ignore rules MUST change
 with them. Tests MUST write only to temporary directories, never to these
 default locations, and a test SHOULD fail if the ignore rules are missing.
@@ -821,8 +817,8 @@ integration layers.
 - explicit supported-year enumeration and missing-year behavior;
 - path traversal, absolute paths, symlink escapes, and invalid resource IDs;
 - atomic artifact save/reload, identity/schema mismatch, corrupt/truncated/
-  unsupported artifacts, index failure, orphan handling, and idempotent
-  reindex without loss of valid records;
+  unsupported artifacts, orphan handling, and discovery of only complete
+  pairs from the JSON manifests;
 - durable event ordering/search/indexing across restart, concurrent access,
   retention behavior, and atomic create/search visibility.
 

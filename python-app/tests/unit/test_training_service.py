@@ -132,7 +132,7 @@ def test_training_outcome_uses_actual_randomized_layout(
     assert len(outcome.layout) == 4
 
 
-def test_below_threshold_discards_model_and_releases_no_descriptor(
+def test_below_threshold_discards_model_and_releases_no_report(
     tmp_path: Path,
 ) -> None:
     service, models, _ = _service(tmp_path, perfect=False)
@@ -153,7 +153,8 @@ def test_below_threshold_discards_model_and_releases_no_descriptor(
         )
     )
     assert outcome.status == "completed_below_threshold"
-    assert outcome.descriptor is None
+    assert outcome.status == "completed_below_threshold"
+    assert outcome.report["networkSaved"] is False
     assert models.saved == 0
     assert outcome.layout == (1, 2, 2)
     report = outcome.report
