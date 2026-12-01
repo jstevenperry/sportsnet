@@ -44,7 +44,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 | `SPORTSNET_PORT` | HTTP port for the REST server (default `8287`; valid range `1–65535`). |
 | `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
 | `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database. |
-| `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 2,000). |
+| `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
 | `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; `DEBUG` adds progress at the training reporting intervals and detailed single-network summaries. |
 | `SPORTSNET_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
 

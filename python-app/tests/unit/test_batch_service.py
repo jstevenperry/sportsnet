@@ -121,7 +121,7 @@ def test_batch_id_is_assigned_before_enqueue_and_capacity_is_bounded(
     assert training.correlations == ["batch-1"]
 
 
-def test_default_batch_iteration_limit_accepts_2000_and_rejects_2001(
+def test_default_batch_iteration_limit_accepts_10000_and_rejects_10001(
     tmp_path: Path,
 ) -> None:
     training = _BlockingTraining()
@@ -130,13 +130,13 @@ def test_default_batch_iteration_limit_accepts_2000_and_rejects_2001(
         management=ManagementService(SQLiteEventStore(tmp_path / "events.sqlite")),
     )
     try:
-        accepted = service.submit(_request(), number_of_iterations=2000)
-        assert accepted["numberOfBatchIterations"] == 2000
+        accepted = service.submit(_request(), number_of_iterations=10000)
+        assert accepted["numberOfBatchIterations"] == 10000
         assert training.started.wait(timeout=1)
         with pytest.raises(
-            ValidationError, match=r"batch iterations must be in \[1, 2000\]"
+            ValidationError, match=r"batch iterations must be in \[1, 10000\]"
         ):
-            service.submit(_request(), number_of_iterations=2001)
+            service.submit(_request(), number_of_iterations=10001)
     finally:
         service.shutdown(timeout_seconds=0.01)
         training.release.set()

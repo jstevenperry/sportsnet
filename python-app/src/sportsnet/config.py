@@ -22,7 +22,7 @@ class AppSettings(BaseSettings):
     shutdown_deadline_seconds: float = Field(default=30.0, gt=0)
     batch_workers: int = Field(default=1, ge=1)
     batch_queue_capacity: int = Field(default=10, ge=0)
-    max_batch_iterations: int = Field(default=2000, ge=1)
+    max_batch_iterations: int = Field(default=10000, ge=1)
     training_log_level: Literal["DEBUG", "INFO"] = "INFO"
     access_log_level: Literal["DEBUG", "INFO"] = "INFO"
     tournament_distance_factor: float = 0.0

@@ -11,7 +11,7 @@ def test_batch_iteration_limit_default_and_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("SPORTSNET_MAX_BATCH_ITERATIONS", raising=False)
-    assert AppSettings(_env_file=None).max_batch_iterations == 2000
+    assert AppSettings(_env_file=None).max_batch_iterations == 10000
     monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "300")
     assert AppSettings(_env_file=None).max_batch_iterations == 300
 

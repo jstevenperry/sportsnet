@@ -33,7 +33,7 @@ class BatchService:
         management: ManagementService,
         max_workers: int = 1,
         queue_capacity: int = 10,
-        max_iterations: int = 2000,
+        max_iterations: int = 10000,
         continue_on_failure: bool = False,
         id_factory: Callable[[], str] | None = None,
     ) -> None:

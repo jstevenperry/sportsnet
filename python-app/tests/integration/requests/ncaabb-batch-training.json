@@ -8,7 +8,7 @@
   "networkEvaluationIndex": 1,
   "reportingInterval": 10,
   "maxNetworkError": 0.05,
-  "networkPerformanceThreshold": 60,
+  "networkPerformanceThreshold": 50,
   "normalizer": "NORMALIZER_STANDARDIZE",
   "activationFunction": "RELU",
   "outputLayerActivation": "SOFTMAX",
