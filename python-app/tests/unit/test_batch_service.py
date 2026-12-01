@@ -725,3 +725,27 @@ def test_format_duration_renders_hh_mm_ss() -> None:
     assert _format_duration(3725.4) == "01:02:05"
     assert _format_duration(0) == "00:00:00"
     assert _format_duration(-1) == "00:00:00"
+
+
+def test_estimate_remaining_waits_for_enough_data() -> None:
+    from sportsnet.application.batch import _estimate_remaining
+
+    assert _estimate_remaining(completed=1, remaining=99, total_seconds=50) == (
+        "not enough data (ETA starts after 10 iterations)"
+    )
+    assert _estimate_remaining(completed=10, remaining=90, total_seconds=500) == (
+        "not enough data (ETA starts after 10 iterations)"
+    )
+
+
+def test_estimate_remaining_uses_average_iteration_time() -> None:
+    from sportsnet.application.batch import _estimate_remaining
+
+    # 11 iterations at 100s each -> 90 remaining = 9000s = 02:30:00
+    assert (
+        _estimate_remaining(completed=11, remaining=90, total_seconds=1100)
+        == "02:30:00"
+    )
+    assert _estimate_remaining(completed=20, remaining=0, total_seconds=2000) == (
+        "00:00:00"
+    )

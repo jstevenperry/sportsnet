@@ -212,7 +212,8 @@ class BatchService:
                         "Batch iteration completed run_id=%s sport=%s "
                         "iteration=%d/%d remaining=%d status=%s model_id=%s "
                         "epochs=%d stop_reason=%s layout=%s "
-                        "iteration_elapsed_ms=%d total_training_elapsed_ms=%d\n%s",
+                        "iteration_elapsed_ms=%d total_training_elapsed_ms=%d "
+                        "estimated_time_remaining=%s\n%s",
                         run_id,
                         request.sport_id,
                         iteration,
@@ -225,6 +226,11 @@ class BatchService:
                         "x".join(map(str, outcome.layout)),
                         elapsed_time_millis,
                         int(total_iteration_seconds * 1000),
+                        _estimate_remaining(
+                            completed=iteration,
+                            remaining=iterations - iteration,
+                            total_seconds=total_iteration_seconds,
+                        ),
                         _iteration_metrics(outcome, request),
                     )
                 except TrainingCancelled:
@@ -473,6 +479,20 @@ def _format_duration(seconds: float) -> str:
     hours, remainder = divmod(total, 3600)
     minutes, secs = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+# Average time per iteration is too noisy to estimate from before this point.
+ETA_MIN_COMPLETED_ITERATIONS = 10
+
+
+def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+    if completed <= ETA_MIN_COMPLETED_ITERATIONS:
+        return (
+            "not enough data "
+            f"(ETA starts after {ETA_MIN_COMPLETED_ITERATIONS} iterations)"
+        )
+    average_seconds = total_seconds / completed
+    return _format_duration(average_seconds * remaining)
 
 
 def _format_accuracy(value: float | None) -> str:
