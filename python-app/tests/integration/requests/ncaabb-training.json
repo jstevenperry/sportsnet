@@ -17,6 +17,5 @@
   "weightInit": "XAVIER_UNIFORM",
   "learningRuleLearningRate": 0.005,
   "l2RegularizationLambda": 0.01,
-  "seed": 17,
   "shuffle": false
 }

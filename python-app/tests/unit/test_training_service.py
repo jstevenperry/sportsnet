@@ -198,6 +198,53 @@ def test_training_rejects_overlapping_years_before_backend(tmp_path: Path) -> No
     assert backend.train_calls == 0
 
 
+@pytest.mark.parametrize("chosen_seed", [0, 1_099_511_627_776])
+def test_missing_seed_is_generated_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chosen_seed: int
+) -> None:
+    service, models, backend = _service(tmp_path, perfect=True)
+    monkeypatch.setattr(
+        "sportsnet.application.training.random_seed", lambda: chosen_seed
+    )
+    specs = []
+    build = backend.build
+
+    def record_spec(spec, *, batch=False):
+        specs.append(spec)
+        return build(spec, batch=batch)
+
+    backend.build = record_spec
+    outcome = service.train(_split_request(1, seed=None))
+    assert outcome.status == "persisted"
+    assert specs[0].seed == chosen_seed
+    assert models.last["seed"] == chosen_seed
+
+
+def test_random_seed_uses_inclusive_upper_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sportsnet.application.training import random_seed
+
+    def choose(bound: int) -> int:
+        assert bound == 1_099_511_627_777
+        return bound - 1
+
+    monkeypatch.setattr("sportsnet.application.training.secrets.randbelow", choose)
+    assert random_seed() == 1_099_511_627_776
+
+
+def test_unsaved_report_records_generated_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, _ = _service(tmp_path, perfect=False)
+    monkeypatch.setattr(
+        "sportsnet.application.training.random_seed", lambda: 1_099_511_627_776
+    )
+    outcome = service.train(_split_request(1, seed=None))
+    assert outcome.report is not None
+    assert outcome.report["seed"] == 1_099_511_627_776
+
+
 @dataclass
 class _SizeAwareBackend(_FakeBackend):
     """Predicts perfectly only for inputs with `perfect_rows` rows."""

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -45,8 +45,12 @@ class TrainingRequestDto(BaseModel):
     initializer: str = Field(default="XAVIER_UNIFORM", alias="weightInit")
     learning_rate: float = Field(default=0.001, alias="learningRuleLearningRate", gt=0)
     l2: float = Field(default=0.0, alias="l2RegularizationLambda", ge=0)
-    seed: int = 0
+    seed: int | None = None
     shuffle: bool = False
+    smooth_training_data: bool | None = Field(default=None, alias="smoothTrainingData")
+    smooth_evaluation_data: bool | None = Field(
+        default=None, alias="smoothEvaluationData"
+    )
     number_of_inputs: int | None = Field(default=None, alias="numberOfInputs")
     number_of_outputs: int | None = Field(default=None, alias="numberOfOutputs")
     network_type: str | None = Field(default=None, alias="networkType")
@@ -121,7 +125,7 @@ def create_sport_router(
         return dependencies.models.get_network(str(network_id), sport_id)
 
     @router.post("/networks", dependencies=[Depends(unknown_query_parameters(set()))])
-    def train_network(body: TrainingRequestDto) -> Mapping[str, object]:
+    def train_network(body: TrainingRequestDto) -> Mapping[str, object] | None:
         schema = dependencies.registry.get(sport_id)
         request = _to_training_request(body, sport_id, schema, settings)
         outcome = dependencies.training.train(request)
@@ -162,16 +166,18 @@ def create_sport_router(
         response_class=PlainTextResponse,
         dependencies=[Depends(unknown_query_parameters(set()))],
     )
-    def simulate(body: SimulationRequestDto) -> str:
+    def simulate(body: SimulationRequestDto, response: Response) -> str:
         if dependencies.tournaments is None:
             raise NotFoundError("tournament service is not configured")
-        return dependencies.tournaments.run(
+        output, networks_used = dependencies.tournaments.run_counted(
             sport_id,
             {
                 "networkIds": [str(item) for item in body.network_ids],
                 "tournamentYear": body.tournament_year,
             },
         )
+        response.headers["X-Networks-Used"] = str(networks_used)
+        return output
 
     if sport_id.casefold() == "ncaabb":
 
@@ -236,4 +242,14 @@ def _to_training_request(
         learning_rate=body.learning_rate,
         l2=body.l2,
         shuffle=body.shuffle,
+        smooth_training_data=(
+            body.smooth_training_data
+            if body.smooth_training_data is not None
+            else settings.smooth_training_data
+        ),
+        smooth_evaluation_data=(
+            body.smooth_evaluation_data
+            if body.smooth_evaluation_data is not None
+            else settings.smooth_evaluation_data
+        ),
     )

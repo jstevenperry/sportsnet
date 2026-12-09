@@ -20,6 +20,7 @@ from sportsnet.api.common import install_error_handlers
 from sportsnet.api.management import create_management_router
 from sportsnet.api.mlb import create_sport_router as create_mlb_router
 from sportsnet.api.ncaabb import create_sport_router as create_ncaabb_router
+from sportsnet.api.nfl import create_sport_router as create_nfl_router
 from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
@@ -30,6 +31,7 @@ from sportsnet.config import AppSettings
 from sportsnet.domain.errors import RepositoryError
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
+from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
 
 logger = logging.getLogger(__name__)
@@ -121,6 +123,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     install_error_handlers(app)
     app.include_router(create_ncaabb_router("NCAABB", dependencies, settings))
     app.include_router(create_mlb_router("mlb", dependencies, settings))
+    app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_management_router(dependencies))
 
     @app.get("/health/live")
@@ -147,9 +150,11 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
 def create_application() -> FastAPI:
     settings = AppSettings()
-    registry = SportRegistry((NCAABB, MLB))
+    registry = SportRegistry((NCAABB, MLB, NFL))
     backend = KerasBackend()
     models = FilesystemModelRepository(settings.model_root, backend)
+    if settings.event_database is None:
+        raise ValueError("event database path is required")
     event_store = SQLiteEventStore(settings.event_database)
     management = ManagementService(event_store, service_id=settings.service_id)
     provider = FilesystemDatasetProvider(settings.resource_root, registry)
@@ -180,8 +185,21 @@ def create_application() -> FastAPI:
             TournamentPlugin("mlb", 2021, "2021 (TEAM_RANKING)", "TEAM_RANKING"),
             TournamentPlugin("mlb", 2022, "2022 (TEAM_RANKING)", "TEAM_RANKING"),
             TournamentPlugin("mlb", 2023, "2023 (TEAM_RANKING)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2009, "2009-10 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2020, "2020-21 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2021, "2021-22 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2022, "2022-23 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
+            TournamentPlugin("nfl", 2026, "2026-27 (Ranking)", "TEAM_RANKING"),
         ),
         distance_factor=settings.tournament_distance_factor,
+        nfl_playoff_results=provider.load_nfl_playoff_results,
+        plugin_available=lambda plugin: (
+            plugin.sport_id.casefold() != "nfl"
+            or provider.nfl_tournament_available(plugin.tournament_year)
+        ),
     )
     evaluation = EvaluationService(
         registry=registry,

@@ -14,7 +14,8 @@ The implementation MUST provide equivalents of:
    supplies its season records, feature/label schema, supported-year rules,
    and repositories/parsers for its data. NCAA basketball reads season-stat
    CSVs, team aliases, and tournament-participant CSVs. MLB combines batting,
-   pitching, and fielding CSVs with playoff-result CSVs.
+   pitching, and fielding CSVs with playoff-result CSVs. NFL combines offense
+   and defense CSVs with playoff-result CSVs.
 2. **Resource repository** — reads plain-text and CSV assets (including
    templates and property configuration) from configured roots. It is an
    internal interface, not an HTTP API.
@@ -34,10 +35,36 @@ The implementation MUST provide equivalents of:
    model handle, predictions, and training/evaluation information.
 
 Each component MUST have a narrow interface and injectable dependencies.
-NCAA- and MLB-specific data adapters/plugins depend on the shared interfaces;
-the shared training and tournament services MUST NOT import either sport's
-parser implementation details or assume either sport's feature/output
+Sport-specific data adapters and plugins depend on the shared interfaces;
+the shared training and tournament services MUST NOT import a sport's
+parser implementation details or assume its feature/output
 dimensions.
+
+### 1.1.1 Resource-efficient execution
+
+Memory, native runtime resources, and repeated I/O are operationally critical
+for long-running training, evaluation, and tournament simulation.
+Implementations MUST:
+
+- retain and reuse validated, immutable season and participant collections
+  for repeated work on the same sport and year, subject to the bounded cache
+  and invalidation requirements in the operations specification;
+- prepare reusable training/evaluation inputs outside repeated epoch work and
+  prepare a tournament's team feature matrix once per request, rather than
+  rebuilding it for each model; preserve stable ordering and each model's
+  own fitted preprocessor;
+- promptly release per-iteration and per-model objects and any native backend
+  resources after use, including on failure or cancellation. Use
+  runtime-appropriate collection or disposal mechanisms where needed, without
+  disrupting other active requests or retaining obsolete model handles;
+- choose backend-appropriate training and inference operations that avoid
+  repeated creation of unnecessary execution pipelines, temporary collections,
+  and optimizer state. Bound intermediate inference batches where appropriate
+  and load inference-only artifacts without training state when supported;
+- preserve training, prediction, preprocessing, and error semantics under
+  these optimizations, and verify resource use under representative repeated
+  workloads. Runtime garbage collection does not by itself guarantee that
+  native memory is returned to the operating system.
 
 ### 1.2 Sport extension contract
 
@@ -46,7 +73,7 @@ implementation, not a special case that generic workflow code may hard-code.
 The Java source demonstrates the intended pattern: abstract
 `SeasonData`, generic `SeasonDataDao<T extends SeasonData>`, participant DAO
 contracts, shared training/tournament services parameterized by sport record
-type, and a shared tournament-plugin interface. Both `ncaabb` and `mlb`
+type, and a shared tournament-plugin interface. `ncaabb`, `mlb`, and `nfl`
 provide concrete sport-specific models and services through those contracts.
 The replacement MUST preserve and strengthen these extension points.
 This generic type structure does not make the legacy framework fully
@@ -76,11 +103,11 @@ identifier, feature-schema version/hash, target/output schema, and capability
 metadata. A model for one sport MUST NOT be loaded or scored with another
 sport's adapter/schema.
 
-Register both NCAA basketball and MLB as production modules. Their different
+Register NCAA basketball, MLB, and NFL as production modules. Their different
 feature widths and output-class counts MUST pass through the same generic
 workflows without sport-name conditionals. Run the sport-extension contract
-suite against both modules, plus a small synthetic test module to exercise
-module discovery and optional capabilities without introducing a third
+suite against all three modules, plus a small synthetic test module to exercise
+module discovery and optional capabilities without introducing another
 production sport. New sports that do not use tournament participants or
 tournament scoring may omit those optional capabilities; they MUST still
 provide the contracts required by whichever workflows they register for.
@@ -91,6 +118,7 @@ Current source-specific module baselines:
 |---|---:|---:|---|---|---|
 | NCAA men's basketball (`NCAABB`) | 64 | 7 | 2009–2018, 2020–2024 | 2010–2018, 2020–2023 | 2024 ranking |
 | MLB (`mlb`) | 78 | 6 | 2009–2023 | 2010–2022 | 2009 and 2023 ranking |
+| NFL (`nfl`) | 46 | 6 | 2009–2023 | 2009–2022 | 2009, 2021–2023 ranking |
 
 MLB composes batting, pitching, and fielding CSVs into one team-season record.
 Its respective input row widths are 29, 36, and 19 fields, each with one
@@ -406,6 +434,52 @@ playoff-result file using the sport's configured alias rules. The current
 fielding parser assigns the `#Fld` column to the `errors` feature; the
 replacement MUST map `errors` from the CSV `E` column and test that mapping
 with a fixture.
+
+### 2.7 NFL data contract
+
+The NFL module reads `<year>-Team-Offense.csv` and
+`<year>-Team-Defense.csv` from the season year directory. Each file has two
+header rows and exactly 28 fields per data row. The participant file is
+`<year>-<year+1>-tournament_result.csv`, with one header row and two fields
+per data row: team name and integer playoff-victory label. The season year is
+the first year in that filename. The season manifest is 2009–2023 and the
+participant/training manifest is 2009–2022; a year is usable for training or
+evaluation only when all required files and matching team records are present.
+
+Trim team names, remove `*` and `.`, and canonicalize `Washington Redskins`
+and `Washington Football Team` to `Washington Commanders` consistently across
+both season files and participants. Join offense and defense by canonical
+team name. Reject duplicate canonical teams, missing or incomplete team joins,
+missing labels, and invalid or non-finite numeric values. Exclude
+provider-defined aggregate rows. Blank numeric season values are zero;
+percentage fields accept a trailing `%` without dividing by 100.
+
+The ordered `nfl-season-v1` schema contains 46 inputs. The following column
+indices are zero-based, and team name is column 1 in each season file:
+
+| Group | Ordered feature names | Source columns |
+|---|---|---|
+| Offense (25) | `pointsFor`, `yards`, `yardsPerPlay`, `plays`, `turnovers`, `fumblesLost`, `firstDowns`, `completedPasses`, `passAttempts`, `ydPassing`, `passingTd`, `interceptions`, `netYdPerPassAtt`, `passing1d`, `rushingAtt`, `rushingYd`, `rushingTd`, `rushingYdPerAtt`, `rushing1d`, `penalties`, `penaltyYd`, `firstDownsByPenalty`, `driveScorePct`, `driveOffensiveToPct`, `expectedPtsByAllOffense` | 3, 4, 6, 5, 7–27 |
+| Defense (21) | `pointsAgainst`, `yardsAgainst`, `takeaways`, `yardsPerPlayAgainst`, `playsAgainst`, `firstDownsAgainst`, `completedPassesAgainst`, `ydPassingAgainst`, `passingTdAgainst`, `picks`, `netYdPerPassAttAgainst`, `passing1dAgainst`, `rushingYdAgainst`, `rushingTdAgainst`, `rushing1dAgainst`, `penaltiesAgainst`, `penaltyYdAgainst`, `firstDownsByPenaltyAgainst`, `driveScorePctAgainst`, `driveOffensiveToPctAgainst`, `expectedPtsByAllDefense` | 3, 4, 7, 6, 5, 9, 10, 12–16, 18, 19, 21–27 |
+
+Neither defense column 17 nor column 20 is a model input; rushing yards
+allowed per attempt is not included in the schema. Offense and defense remain
+separate inputs, including the offensive rushing-yards-per-attempt value.
+The label is separate from the 46 input values. The six output classes are
+ordered integer playoff-victory labels `0` through `5`; validate labels and
+the actual authorized participant data against that range.
+
+Smoothing is disabled by default. When explicitly enabled for an NFL dataset,
+add one duplicate row for each participant with a label of at least 3.
+Training and evaluation smoothing are configured independently; record the
+choices in the manifest and preserve the original source records.
+
+NFL tournaments produce `TEAM_RANKING` output only. The registered ranking
+years are 2009, 2021, 2022, and 2023. Use the same eligibility, persisted
+preprocessor, weighted class-index score, aggregation, tie ordering, and CSV
+format as the shared ranking contract. NFL does not require bracket templates
+or bracket output. A year is exposed only when registered and its required
+season data is usable.
 
 ## 3. Network definition and ML backend contract
 

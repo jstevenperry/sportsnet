@@ -17,6 +17,11 @@ from sportsnet.sports.ncaabb.csv_repository import (
     load_ncaabb_participants,
     load_ncaabb_season,
 )
+from sportsnet.sports.nfl.csv_repository import (
+    load_nfl_participants,
+    load_nfl_season,
+)
+from sportsnet.sports.nfl.playoff_results import PlayoffGame, load_playoff_results
 from sportsnet.sports.registry import SportRegistry
 
 
@@ -50,9 +55,6 @@ class FilesystemDatasetProvider:
         schema = self.registry.get(sport)
         if not years or len(set(years)) != len(years):
             raise ValidationError("dataset years must be non-empty and unique")
-        unsupported = set(years).difference(schema.training_years)
-        if unsupported:
-            raise ValidationError(f"unsupported training years: {sorted(unsupported)}")
         seasons: dict[int, Mapping[str, SeasonData]] = {}
         participants: list[TournamentParticipant] = []
         for year in years:
@@ -91,6 +93,12 @@ class FilesystemDatasetProvider:
                         for kind in ("Batting", "Pitching", "Fielding")
                     ),
                 )
+            elif key[0] == "nfl":
+                paths = (
+                    directory / f"{year}-{year + 1}-tournament_result.csv",
+                    directory / f"{year}-Team-Offense.csv",
+                    directory / f"{year}-Team-Defense.csv",
+                )
             else:
                 raise ValidationError(
                     f"no filesystem CSV adapter is configured for {schema.sport_id}"
@@ -126,6 +134,11 @@ class FilesystemDatasetProvider:
                 participants = load_mlb_participants(
                     directory / "playoff-results.csv", year
                 )
+            else:
+                season = load_nfl_season(directory, year)
+                participants = load_nfl_participants(
+                    directory / f"{year}-{year + 1}-tournament_result.csv", year
+                )
             if signature == _file_signature(paths):
                 self._training_seasons[key] = (signature, season, participants)
             else:
@@ -155,6 +168,12 @@ class FilesystemDatasetProvider:
                     f"{year}-Team-Fielding.csv",
                     "playoff-results.csv",
                 )
+            elif sport_name == "nfl":
+                required = (
+                    f"{year}-Team-Offense.csv",
+                    f"{year}-Team-Defense.csv",
+                    f"{year}-{year + 1}-tournament_result.csv",
+                )
             else:
                 raise ValidationError(
                     f"no filesystem CSV adapter is configured for {schema.sport_id}"
@@ -169,8 +188,6 @@ class FilesystemDatasetProvider:
 
     def load_tournament_season(self, sport: str, year: int) -> Mapping[str, SeasonData]:
         schema = self.registry.get(sport)
-        if year not in schema.season_years:
-            raise ValidationError(f"unsupported tournament season year: {year}")
         sport_root = self._sport_root(schema)
         directory = sport_root / "data" / str(year)
         self._assert_beneath_root(directory)
@@ -198,6 +215,11 @@ class FilesystemDatasetProvider:
                 directory / f"{year}-Team-{kind}.csv"
                 for kind in ("Batting", "Pitching", "Fielding")
             )
+        elif key[0] == "nfl":
+            paths = tuple(
+                directory / f"{year}-Team-{kind}.csv"
+                for kind in ("Offense", "Defense")
+            )
         else:
             raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
         with self._tournament_seasons_lock:
@@ -208,13 +230,42 @@ class FilesystemDatasetProvider:
             if key[0] == "ncaabb":
                 aliases = load_aliases(alias_path) if alias_path.is_file() else None
                 season = load_ncaabb_season(directory, year, aliases)
-            else:
+            elif key[0] == "mlb":
                 season = load_mlb_season(directory, year)
+            else:
+                season = load_nfl_season(directory, year)
             if signature == _file_signature(paths):
                 self._tournament_seasons[key] = (signature, season)
             else:
                 self._tournament_seasons.pop(key, None)
             return season
+
+    def nfl_tournament_available(self, year: int) -> bool:
+        schema = self.registry.get("nfl")
+        directory = self._sport_root(schema) / "data" / str(year)
+        self._assert_beneath_root(directory)
+        if any(
+            not (directory / f"{year}-Team-{kind}.csv").is_file()
+            for kind in ("Offense", "Defense")
+        ):
+            return False
+        self.load_tournament_season(schema.sport_id, year)
+        return True
+
+    def load_nfl_playoff_results(self, year: int) -> tuple[PlayoffGame, ...] | None:
+        try:
+            path = (
+                self._sport_root(self.registry.get("nfl"))
+                / "data"
+                / str(year)
+                / "playoff_results.csv"
+            )
+            self._assert_beneath_root(path)
+            return load_playoff_results(path)
+        except OSError as error:
+            raise ValidationError(
+                f"cannot resolve NFL playoff results for {year}: {error}"
+            ) from error
 
     def _sport_root(self, schema: SportSchema) -> Path:
         root = self.resource_root / schema.sport_id.upper()

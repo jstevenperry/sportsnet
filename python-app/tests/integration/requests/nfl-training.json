@@ -1,0 +1,21 @@
+{
+  "yearsToTrainNetwork": [2015, 2016, 2017, 2018, 2019, 2020],
+  "yearsToEvaluateNetwork": [2010, 2011, 2012, 2013, 2014],
+  "numberOfBatchIterations": 1000,
+  "networkStructureAlgorithm": "TAPERED_TREE",
+  "numberOfHiddenLayers": 11,
+  "maxNumberOfTrainingEpochs": 1000,
+  "networkEvaluationIndex": 1,
+  "reportingInterval": 10,
+  "maxNetworkError": 0.05,
+  "networkPerformanceThreshold": 50,
+  "normalizer": "NORMALIZER_STANDARDIZE",
+  "activationFunction": "RELU",
+  "outputLayerActivation": "SOFTMAX",
+  "outputLayerLossFunction": "SPARSE_MCXENT",
+  "updater": "ADA_MAX",
+  "weightInit": "XAVIER_UNIFORM",
+  "learningRuleLearningRate": 0.005,
+  "l2RegularizationLambda": 0.001,
+  "shuffle": false
+}

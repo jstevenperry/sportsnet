@@ -6,7 +6,7 @@ import io
 import logging
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -18,6 +18,7 @@ from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationEr
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
+from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
 from sportsnet.sports.registry import SportRegistry
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,9 @@ class TournamentService:
         plugins: Sequence[TournamentPlugin],
         distance_factor: float = 0.0,
         allow_evaluation_years_for_prediction: bool = False,
+        plugin_available: Callable[[TournamentPlugin], bool] | None = None,
+        nfl_playoff_results: Callable[[int], tuple[PlayoffGame, ...] | None]
+        | None = None,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
@@ -68,6 +72,8 @@ class TournamentService:
         self.backend = backend
         self.management = management
         self.plugins = tuple(plugins)
+        self.plugin_available = plugin_available
+        self.nfl_playoff_results = nfl_playoff_results
         self.distance_factor = distance_factor
         self.allow_evaluation_years_for_prediction = (
             allow_evaluation_years_for_prediction
@@ -94,9 +100,14 @@ class TournamentService:
                 key=lambda item: (item.tournament_year, item.description),
             )
             if plugin.sport_id.casefold() == sport.casefold()
+            and (self.plugin_available is None or self.plugin_available(plugin))
         )
 
     def run(self, sport: str, request: Mapping[str, object]) -> str:
+        return self.run_counted(sport, request)[0]
+
+    def run_counted(self, sport: str, request: Mapping[str, object]) -> tuple[str, int]:
+        """Run a simulation, returning the output and the networks actually used."""
         try:
             year_value = request["tournamentYear"]
             raw_ids = request["networkIds"]
@@ -116,7 +127,9 @@ class TournamentService:
             ),
             None,
         )
-        if plugin is None:
+        if plugin is None or (
+            self.plugin_available is not None and not self.plugin_available(plugin)
+        ):
             raise ValidationError(f"no tournament plugin for year {year}")
         if not isinstance(raw_ids, (list, tuple)) or not raw_ids:
             raise ValidationError("networkIds must be a non-empty list")
@@ -190,7 +203,33 @@ class TournamentService:
             elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
             additional_context={"modelsUsed": valid_models},
         )
-        return output
+        if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
+            self._log_nfl_playoff_comparison(year, aggregated, valid_models)
+        return output, valid_models
+
+    def _log_nfl_playoff_comparison(
+        self, year: int, scores: Mapping[str, float], networks_used: int
+    ) -> None:
+        assert self.nfl_playoff_results is not None
+        try:
+            games = self.nfl_playoff_results(year)
+            if games is None:
+                logger.info(
+                    "NFL %s playoff comparison unavailable: playoff_results.csv "
+                    "not found",
+                    year,
+                )
+                return
+            comparison = _nfl_playoff_comparison(scores, games)
+        except ValidationError as error:
+            logger.warning("NFL %s playoff comparison unavailable: %s", year, error)
+            return
+        logger.info(
+            "NFL %s playoff comparison:\n  Networks used: %d\n%s",
+            year,
+            networks_used,
+            comparison,
+        )
 
     def _eligible_model_ids(
         self,
@@ -376,9 +415,124 @@ def _ranking_csv(scores: Mapping[str, float]) -> str:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(("Rank", "Team Name", "Tournament Score"))
-    ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    ranked = _ranked_scores(scores)
     for rank, (team, score) in enumerate(ranked, start=1):
         if not np.isfinite(score):
             raise ValidationError(f"non-finite tournament score for {team}")
         writer.writerow((rank, team, f"{score:.4f}"))
     return stream.getvalue()
+
+
+def _ranked_scores(scores: Mapping[str, float]) -> list[tuple[str, float]]:
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def _nfl_playoff_comparison(
+    scores: Mapping[str, float], games: Sequence[PlayoffGame]
+) -> str:
+    ranks = {team: rank for rank, (team, _) in enumerate(_ranked_scores(scores), 1)}
+    participants = {team for game in games for team in (game.winner, game.loser)}
+    missing = sorted(participants.difference(ranks))
+    if missing:
+        raise ValidationError(
+            "playoff teams missing from rankings: " + ", ".join(missing)
+        )
+
+    lines = _nfl_playoff_bracket(games, ranks)
+    lines.extend(["", "  Separate retrospective accuracy (actual matchups):"])
+    total_correct = 0
+    for round_name in ROUNDS:
+        round_games = [game for game in games if game.round == round_name]
+        correct = sum(ranks[game.winner] < ranks[game.loser] for game in round_games)
+        total_correct += correct
+        lines.append(
+            f"    {round_name}: {correct}/{len(round_games)} "
+            f"({100 * correct / len(round_games):.1f}%)"
+        )
+    lines.append(
+        f"    Overall: {total_correct}/{len(games)} "
+        f"({100 * total_correct / len(games):.1f}%)"
+    )
+    count = len(participants)
+    top = sum(ranks[team] <= count for team in participants)
+    lines.append(f"  Playoff teams in top {count}: {top}/{count}")
+    final = next(game for game in games if game.round == "SuperBowl")
+    lines.append(f"  Champion: {final.winner} (rank {ranks[final.winner]})")
+    lines.append(f"  Runner-up: {final.loser} (rank {ranks[final.loser]})")
+    return "\n".join(lines)
+
+
+def _nfl_playoff_bracket(
+    games: Sequence[PlayoffGame], ranks: Mapping[str, int]
+) -> list[str]:
+    previous_games = {(game.round, game.winner): game for game in games}
+    final = next(game for game in games if game.round == "SuperBowl")
+    round_names = {
+        "WildCard": "Wild Card",
+        "Division": "Divisional",
+        "ConfChamp": "Conference Championship",
+        "SuperBowl": "Super Bowl",
+    }
+    actual_winners = {
+        round_name: {game.winner for game in games if game.round == round_name}
+        for round_name in ROUNDS
+    }
+    predictions: dict[tuple[str, str], tuple[str, str, str]] = {}
+    correct = dict.fromkeys(ROUNDS, 0)
+    total = dict.fromkeys(ROUNDS, 0)
+
+    def pick(game: PlayoffGame) -> str:
+        index = ROUNDS.index(game.round)
+        entrants = []
+        for team in (game.winner, game.loser):
+            previous = previous_games.get((ROUNDS[index - 1], team)) if index else None
+            entrants.append(pick(previous) if previous is not None else team)
+        winner = min(entrants, key=ranks.__getitem__)
+        predictions[(game.round, game.winner)] = (entrants[0], entrants[1], winner)
+        total[game.round] += 1
+        correct[game.round] += int(winner in actual_winners[game.round])
+        return winner
+
+    champion = pick(final)
+    lines = [
+        "  Predicted bracket (fixed-slot approximation; no NFL reseeding):",
+        "  Slots are reconstructed from actual results, not known beforehand.",
+        "  # = network rank; CORRECT/WRONG = team actually advanced that round.",
+    ]
+
+    def render(game: PlayoffGame, prefix: str, connector: str) -> None:
+        first, second, winner = predictions[(game.round, game.winner)]
+        result = "CORRECT" if winner in actual_winners[game.round] else "WRONG"
+        lines.append(
+            f"{prefix}{connector}{round_names[game.round]}: "
+            f"{first} (#{ranks[first]}) vs {second} (#{ranks[second]}) "
+            f"-> {winner} [{result}]"
+        )
+        index = ROUNDS.index(game.round)
+        if index == 0:
+            return
+        previous_round = ROUNDS[index - 1]
+        child_prefix = prefix + (
+            "" if not connector else "   " if connector == "`- " else "|  "
+        )
+        for position, team in enumerate((game.winner, game.loser)):
+            child_connector = "+- " if position == 0 else "`- "
+            previous = previous_games.get((previous_round, team))
+            if previous is None:
+                lines.append(
+                    f"{child_prefix}{child_connector}{team} "
+                    f"(#{ranks[team]}): Wild Card bye"
+                )
+            else:
+                render(previous, child_prefix, child_connector)
+
+    render(final, "  ", "")
+    lines.append(f"  Predicted champion: {champion} (rank {ranks[champion]})")
+    lines.append("  Bracket picks actually advancing:")
+    for round_name in ROUNDS:
+        lines.append(
+            f"    {round_names[round_name]}: "
+            f"{correct[round_name]}/{total[round_name]}"
+        )
+    lines.append(f"    Overall: {sum(correct.values())}/{sum(total.values())}")
+    return lines

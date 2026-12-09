@@ -15,7 +15,7 @@ def main() -> int:
         default="http://127.0.0.1:8287",
         help="Sportsnet server origin (default: %(default)s)",
     )
-    parser.add_argument("--sport", choices=("ncaabb", "mlb"), required=True)
+    parser.add_argument("--sport", choices=("ncaabb", "mlb", "nfl"), required=True)
     parser.add_argument(
         "--request",
         type=Path,

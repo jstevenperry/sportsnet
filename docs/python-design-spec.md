@@ -11,7 +11,7 @@ the requirements in:
 - [interfaces, persistence, and operations](interfaces-storage-operations-spec.md);
 - [verification and migration](testing-and-migration-spec.md).
 
-Those documents remain unchanged and define the domain and compatibility
+Those documents define the domain and compatibility
 contracts. This document selects the Python libraries, package boundaries,
 runtime behavior, and test-first implementation sequence. If a Python
 implementation choice conflicts with a domain or wire contract in those
@@ -22,16 +22,16 @@ new application, not a port that imports or wraps the Java implementation.
 The application MUST:
 
 - run as one deployable application containing the shared framework, NCAA
-  men's basketball and MLB modules, repositories, management API, and model
+  men's basketball, MLB, and NFL modules, repositories, management API, and model
   backend;
 - use Keras for new model construction, training, inference, and persistence;
 - use in-process repositories for resource and model data access;
-- expose the specified NCAA, MLB, and management HTTP contracts;
+- expose the specified NCAA, MLB, NFL, and management HTTP contracts;
 - store and return models through the persistent model repository;
 - be implemented test-first with deterministic, hermetic tests and synthetic
   fixtures before production workflows are added.
 
-The production application includes NCAA basketball (`NCAABB`) and MLB.
+The production application includes NCAA basketball (`NCAABB`), MLB, and NFL.
 Generic workflows MUST remain sport-neutral. Tests MUST also define a small
 fake sport module with a different schema and class count, then run the same
 extension-contract tests against it. This fake module exists only to test
@@ -92,6 +92,7 @@ src/sportsnet/
     common.py                # error response and shared API dependencies
     ncaabb.py                # NCAA routes and wire DTOs
     mlb.py                   # MLB routes and wire DTOs
+    nfl.py                   # NFL routes and wire DTOs
     management.py            # management routes and wire DTOs
   application/
     training.py
@@ -114,6 +115,11 @@ src/sportsnet/
       csv_repository.py
       tournament.py
     mlb/
+      module.py
+      schemas.py
+      csv_repository.py
+      tournament.py
+    nfl/
       module.py
       schemas.py
       csv_repository.py
@@ -202,12 +208,12 @@ are unique and ordered, declared dimensions agree with encoders, and enabled
 plugins have all required data/templates. Registration MUST NOT require
 editing generic training, evaluation, persistence, event, or backend code.
 
-Both production modules MUST pass the same contract tests. A synthetic test
-module MUST use dimensions and class order different from both production
+All production modules MUST pass the same contract tests. A synthetic test
+module MUST use dimensions and class order different from the production
 modules, register without tournament support, and complete generic training,
 evaluation, persistence, reload, and model/sport mismatch rejection.
 
-Exact NCAA and MLB feature lists, feature indices, labels, aliases, input
+Exact NCAA, MLB, and NFL feature lists, feature indices, labels, aliases, input
 widths, output ordering, CSV widths, year manifests, smoothing multiplicities,
 and tournament contracts are defined in the linked system/domain spec and
 MUST be implemented verbatim. In particular:
@@ -217,6 +223,13 @@ MUST be implemented verbatim. In particular:
 - MLB uses `mlb-season-v1`, 78 ordered inputs, and six declared outputs;
   validate actual label range/order against fixtures and data. Map the
   `errors` feature from CSV `E`, not `#Fld`.
+- NFL uses `nfl-season-v1`, 46 ordered inputs, and output classes
+  `[0, 1, 2, 3, 4, 5]`. Its offense and defense files each have two headers
+  and 28 fields per data row. Defense columns 17 and 20 are not model inputs.
+  Participant files have one header and two fields per data row; join both
+  season files and participants by canonical team name in the same year.
+  Preserve the NFL year manifests, Washington aliases, and exact feature
+  column mapping in the system/domain spec.
 - Season years and participant/training years come from explicit manifests,
   not inferred continuous ranges. A year is trainable only when required
   labels and season features are both available.
@@ -240,8 +253,8 @@ MUST be implemented verbatim. In particular:
   expected value/shape, and actual value/shape.
 - Skip CSV header rows without validating their names or contents. Data columns
   retain their documented positional order.
-- Fill blank or whitespace-only numeric season statistics with zero for NCAA
-  and MLB, including training, evaluation, and inference data. Reject
+- Fill blank or whitespace-only numeric season statistics with zero for NCAA,
+  MLB, and NFL, including training, evaluation, and inference data. Reject
   malformed or non-finite nonblank statistics, missing team names,
   missing participant labels, and out-of-range values. Missing team rows
   follow the sport and operation-specific join policy above.
@@ -263,7 +276,13 @@ Only training examples may be shuffled, using a seed derived from and recorded
 with the request. Evaluation and inference ordering MUST remain stable.
 Smoothing is disabled by default. When explicitly enabled for NCAA, add the
 specified class-dependent duplicate rows without mutating source records, and
-record the setting in the manifest. Do not replace smoothing with implicit
+record the setting in the manifest. When explicitly enabled for an NFL
+dataset, add one duplicate row for each label of 3 or greater. Configure
+training and evaluation smoothing independently and record both choices.
+The optional `smoothTrainingData` and `smoothEvaluationData` request booleans
+override `SPORTSNET_SMOOTH_TRAINING_DATA` and
+`SPORTSNET_SMOOTH_EVALUATION_DATA`, respectively; both defaults are false.
+Do not replace smoothing with implicit
 class weighting or another resampling strategy.
 
 Validate array contracts at every boundary:
@@ -559,13 +578,21 @@ one active TensorFlow training job unless deployment
 configuration and measured tests justify a higher safe limit.
 
 Each accepted batch captures an immutable versioned configuration snapshot.
-Each iteration gets a fresh model ID and deterministic seed, emits correlated
+Each iteration gets a fresh model ID and a resolved seed, emits correlated
 events, and independently reports persisted, below-threshold, cancelled, or
 failed outcome. Count these outcomes separately. Continue after a failed
 iteration only according to an explicit batch policy. Check cancellation
 before every iteration and at every epoch. Shutdown stops acceptance of new
 batches, then drains or cancels active work before its configured deadline;
 no partial model bundle may be exposed.
+
+When the request omits a seed, choose a random integer from 0 through 1,099,511,627,776
+inclusive for each single run or batch iteration. Repeats are permitted.
+An explicit seed is used directly for a single run and incremented by the
+1-based iteration number for batch runs. Record the resolved seed.
+For seeds beyond NumPy's 32-bit legacy seed range, derive a compatible backend
+seed from the full run seed while retaining the full seed for layout, shuffling,
+and Keras initializer randomness.
 
 Do not rely on FastAPI's unbounded/default request thread behavior as a job
 queue. CPU-bound synchronous Keras operations MUST run outside the event loop.
@@ -586,8 +613,10 @@ include the full resolved path that was searched.
 `SPORTSNET_RESOURCE_ROOT` is the directory that *contains* the sport
 directories, so files resolve to `<root>/<SPORT>/data/<YEAR>/<file>` and the
 NCAA alias file to `<root>/NCAABB/data/SeasonData-Alias.csv` (`SPORT` is
-`NCAABB` or `MLB`). Pointing it at a sport directory itself is a common
-mistake; startup or the first error message SHOULD make the expected layout
+`NCAABB`, `MLB`, or `NFL`). NFL season files and participant files use the
+names and year directories defined in the system/domain spec. Pointing it at
+a sport directory itself is a common mistake; startup or the first error
+message SHOULD make the expected layout
 obvious. Tests MUST use synthetic CSV fixtures; production CSVs are external
 deployment inputs.
 
@@ -660,7 +689,7 @@ Build the application through `create_app(settings, dependencies)` and a
 FastAPI lifespan context. Routers receive application services through
 dependency injection. Do not use global mutable service singletons.
 
-Register NCAA, MLB, management, and health routers under the paths below.
+Register NCAA, MLB, NFL, management, and health routers under the paths below.
 Sport-specific route handlers MUST only perform transport validation,
 invocation, and response mapping. Configure request-body limits and content
 types. Generate OpenAPI from explicit Pydantic request/response DTOs; do not
@@ -687,6 +716,14 @@ serialize domain dataclasses or NumPy arrays implicitly.
 | `POST /mlb/simulations` | MLB plugin-defined text response; currently enabled years are 2009 and 2023, output type `TEAM_RANKING`. |
 | `GET /mlb/tournamentYears` | Enabled MLB plugin descriptors only. |
 | `GET /mlb/trainingYears` | Usable labeled years from the MLB participant manifest with matching season data. |
+| `GET /nfl/networks` | `200`, persisted descriptor metadata only. |
+| `GET /nfl/networks/summary` | `200`, sport-specific network summary; declare before `/networks/{networkId}`. |
+| `GET /nfl/networks/{networkId}` | UUID validation; persisted lookup only; unknown ID returns the empty optional with `200`. |
+| `POST /nfl/networks` | Synchronous shared training and evaluation; `200` with a persisted descriptor or unsaved training report. |
+| `POST /nfl/networks/batch` | Bounded async acceptance; `202` with an assigned job/correlation ID. |
+| `POST /nfl/simulations` | `{networkIds, tournamentYear}` request; deterministic NFL ranking CSV. |
+| `GET /nfl/tournamentYears` | Registered usable NFL ranking descriptors with `TEAM_RANKING` output only. |
+| `GET /nfl/trainingYears` | Usable NFL participant years with matching season data. |
 | `POST /management/events` | Validate event; assign event ID and default correlation ID; `201`. |
 | `GET /management/events` | Retained events in deterministic time order. |
 | `GET /management/events/{eventId}` | Event or `404`. |
@@ -714,7 +751,7 @@ created durable event to `201`. Use one stable JSON error schema, for example
 `{"code": "...", "message": "...", "correlationId": "..."}`. Do not expose
 tracebacks, absolute paths, credentials, or backend internals.
 
-The NCAA and MLB targets MAY be selected by configuration or deployed as
+The NCAA, MLB, and NFL targets MAY be selected by configuration or deployed as
 separate ASGI entry points, but the normal deployment is one application.
 When configured as separate targets, each MUST mount only its selected sport
 routes while retaining shared management behavior as documented. Never
@@ -746,10 +783,26 @@ Keep all sport-specific scoring and rendering in registered plugins. For
 NCAA, preserve the specified distance formula, sum across models, rank
 descending with canonical team-name ascending tie-break, CSV header and
 four-decimal score format. Bracket formatting and tie rules are those in the
-system/domain spec. MLB ranking behavior is plugin-owned. Aggregation MUST be
+system/domain spec. MLB and NFL ranking behavior is plugin-owned. NFL supports
+rankings only, using the NFL years and shared scoring contract in the
+system/domain spec; it does not load bracket templates. Aggregation MUST be
 deterministic and race-free regardless of input order or worker completion
 order. Only explicitly enabled plugins are exposed; the default NCAA plugin
 is the 2024 ranking plugin.
+
+For NFL ranking simulations, the server logs a retrospective comparison when
+`NFL/data/<season>/playoff_results.csv` is available under the configured
+resource root. Compare the higher-ranked team with each actual game winner,
+report accuracy by round and overall, playoff-team coverage among the top N
+teams (N is the number of actual playoff participants), and the champion's and
+runner-up's ranks. Use the same team-name normalization and tie-breaking as the
+ranking. Log a predicted bracket using fixed slots reconstructed from actual
+results: advance each higher-ranked pick, including incorrect picks, into the
+next predicted matchup. Mark whether each picked team actually advanced in
+that round and label the fixed slots as an approximation based on hindsight,
+not NFL reseeding. A missing, invalid, unreadable,
+incomplete, or unmatched results file produces an explanatory log message
+without changing the simulation response.
 
 Before any real tournament request proceeds to model inference, validate the
 actual configured tournament inputs against the selected module's declared
@@ -787,6 +840,8 @@ integration layers.
 - exact NCAA 64-feature order/indexes, duplicate index 21, seven classes;
 - exact MLB 78-feature order, six outputs, `E` to errors mapping, alias
   canonicalization, and row merges;
+- exact NFL 46-feature order and source indices, six classes, excluded
+  defense columns, Washington aliases, and complete offense/defense joins;
 - parser behavior for documented CSV contracts, optional fields, and
   provider-defined aggregate rows using synthetic fixtures;
 - deterministic season/participant joins, year manifests, missing/duplicate
@@ -807,6 +862,8 @@ integration layers.
   when the epoch limit is exhausted;
 - `reportingInterval` controlling progress output without changing stopping;
 - NCAA smoothing off by default and exact multiplicities when enabled;
+- NFL smoothing off by default and one extra row for labels 3–5 when enabled,
+  with independent training/evaluation settings;
 - training outcomes: success/persisted, completed-below-threshold/no model,
   cancellation, and typed failure.
 
@@ -833,7 +890,9 @@ integration layers.
   configuration snapshots, counters, failure policy, cancellation, and
   shutdown;
 - no service retains a model handle after a non-persisted outcome;
-- extension contract for NCAA, MLB, and the synthetic third sport;
+- extension contract for NCAA, MLB, NFL, and a synthetic test sport;
+- NFL ranking-only registrations, year availability, score aggregation,
+  deterministic CSV output, and absence of NFL bracket requirements;
 - management filters, summaries, sparse metric denominators, event ordering,
   ties, and lifecycle events without descriptors.
 
@@ -915,7 +974,7 @@ the next is started:
 2. **Pure domain:** immutable records, typed errors, module protocols,
    registry validation, metrics, layouts, preprocessing, threshold/stopping
    rules. Complete domain unit tests before adding I/O.
-3. **Sport schemas and parsers:** exact NCAA/MLB feature and label mappings,
+3. **Sport schemas and parsers:** exact NCAA/MLB/NFL feature and label mappings,
    explicit year manifests, aliases, parser diagnostics, and synthetic CSV
    fixtures. Pass both production and synthetic module contract suites.
 4. **Repository adapters:** filesystem resources, SQLite event/index
@@ -928,7 +987,7 @@ the next is started:
 6. **Keras adapter:** implement the protocol, option mapping, deterministic
    one-epoch training, predictions, and `.keras` persistence. Pass adapter
    conformance and fresh-instance roundtrip tests.
-7. **FastAPI adapters:** add NCAA/MLB/management routes, Pydantic DTOs,
+7. **FastAPI adapters:** add NCAA/MLB/NFL/management routes, Pydantic DTOs,
    validation/error mapping, lifespan setup/teardown, OpenAPI and contract
    tests. Verify the documented routes and schemas in OpenAPI.
 8. **Operational hardening:** validated sample configuration, redacted
@@ -946,7 +1005,7 @@ The application is complete only when:
 
 - all three existing specs' applicable domain/API/operations requirements are
   implemented and tested;
-- NCAA, MLB, and synthetic third-sport module-contract suites pass without
+- NCAA, MLB, NFL, and synthetic test-sport module-contract suites pass without
   sport-specific branches in generic services;
 - exact feature/class order and parser mappings are fixture asserted;
 - no evaluation leakage or inference-time preprocessing refit is possible;
@@ -962,12 +1021,38 @@ The application is complete only when:
 - the locked install and documented commands work without production data,
   credentials, or external services.
 
-### Simulation memory behavior
+### Memory and macOS Mach port management
 
-- Saved models MUST be loaded with `compile=False`; they are used only for
-  inference, and Keras's default optimizer rebuild leaks memory on every load.
-- Tournament season data MUST be cached per (sport, year) and invalidated when
-  its source files change. A simulation MUST build the team feature matrix once
-  and reuse it for every network.
-- Back-to-back simulations MUST NOT grow process memory unboundedly
-  (`tests/keras/test_simulation_memory.py`).
+Controlling process memory and macOS Mach port consumption is critical for
+long-running training, evaluation, and tournament workloads. Minimize
+unnecessary model, data, and framework allocations while preserving correct
+results and concurrent service behavior.
+
+- Use `train_on_batch` for each training epoch and invoke the model directly
+  with `training=False` for predictions, rather than repeatedly calling Keras
+  `fit` or `predict`. Predict in batches of at most 32 rows.
+- Compile batch-training models with `run_eagerly=True`. Train and evaluation
+  feature matrices are prepared outside the epoch loop and reused; evaluation
+  is scored once after the training stop condition is reached.
+- Load persisted models for inference with `compile=False`, avoiding
+  unnecessary optimizer reconstruction and state. Standalone evaluation uses
+  the same inference backend and releases its model when the request ends;
+  it does not explicitly call `gc.collect()`.
+- After each batch-training iteration, release the outcome reference and call
+  `gc.collect()` in a `finally` block, including cancellation and failure.
+- For each tournament request, cache parsed season data by sport and year,
+  invalidate it when its source files change, and build the feature matrix
+  once for reuse across all models. After each model scoring attempt, call
+  `gc.collect()` in a `finally` block, including skipped and failed attempts.
+  Successful scoring must release its local model references before collection.
+- Garbage collection is process-wide and may affect concurrent workloads.
+  It reclaims unreachable Python cycles but does not guarantee that TensorFlow
+  or the operating system returns native allocations or lowers RSS.
+
+Use subprocess-based regression tests with warm-up to check repeated model
+loading and tournament simulations for bounded RSS growth. On macOS, also
+measure Mach port counts during repeated training/inference and simulations.
+Tests must free any Mach buffers allocated by their measurement routines and
+must not introduce resource leaks of their own. Memory checks taken only after
+an explicit collection do not establish peak or between-collection behavior;
+measure representative workloads during normal execution as well.

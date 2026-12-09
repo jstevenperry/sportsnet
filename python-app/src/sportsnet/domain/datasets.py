@@ -14,6 +14,25 @@ class TrainingDataset:
     labels: tuple[int, ...]
 
 
+def smooth_dataset(schema: SportSchema, dataset: TrainingDataset) -> TrainingDataset:
+    if schema.smoothing_multiplicities is None:
+        raise ValidationError(f"smoothing is not configured for {schema.sport_id}")
+    if len(dataset.features) != len(dataset.labels):
+        raise ValidationError("dataset features and labels must have equal lengths")
+    multiplicities = dict(
+        zip(schema.output_classes, schema.smoothing_multiplicities, strict=True)
+    )
+    features: list[tuple[float, ...]] = []
+    labels: list[int] = []
+    for row, label in zip(dataset.features, dataset.labels, strict=True):
+        if label not in multiplicities:
+            raise ValidationError(f"invalid label {label} for {schema.sport_id}")
+        count = multiplicities[label]
+        features.extend([row] * count)
+        labels.extend([label] * count)
+    return TrainingDataset(tuple(features), tuple(labels))
+
+
 def validate_year_splits(
     training_years: Sequence[int], evaluation_years: Sequence[int]
 ) -> None:
@@ -38,9 +57,6 @@ def assemble_dataset(
     selected_years = tuple(years)
     if not selected_years or len(set(selected_years)) != len(selected_years):
         raise ValidationError("selected years must be non-empty and unique")
-    unsupported = set(selected_years).difference(schema.training_years)
-    if unsupported:
-        raise ValidationError(f"unsupported training years: {sorted(unsupported)}")
     class_index = {label: index for index, label in enumerate(schema.output_classes)}
     participant_map: dict[tuple[int, str], TournamentParticipant] = {}
     for participant in participants:
@@ -82,17 +98,8 @@ def assemble_dataset(
     rows.sort(key=lambda row: (row[0], row[1]))
     if not rows:
         raise ValidationError("dataset has no participant examples")
-    if smoothing and schema.smoothing_multiplicities is None:
-        raise ValidationError(f"smoothing is not configured for {schema.sport_id}")
-
-    features: list[tuple[float, ...]] = []
-    labels: list[int] = []
-    for _, _, row_features, label in rows:
-        multiplicity = (
-            schema.smoothing_multiplicities[class_index[label]]
-            if smoothing and schema.smoothing_multiplicities is not None
-            else 1
-        )
-        features.extend([row_features] * multiplicity)
-        labels.extend([label] * multiplicity)
-    return TrainingDataset(tuple(features), tuple(labels))
+    dataset = TrainingDataset(
+        tuple(row_features for _, _, row_features, _ in rows),
+        tuple(label for _, _, _, label in rows),
+    )
+    return smooth_dataset(schema, dataset) if smoothing else dataset

@@ -6,8 +6,8 @@ repository/operational contracts. It is normative together with
 
 ## 1. HTTP surface
 
-The routes in this section define the current production sport APIs (NCAA
-basketball and MLB) plus shared management operations. They do not constrain
+The routes in this section define the sport APIs (NCAA basketball, MLB, and
+NFL) plus shared management operations. They do not constrain
 the framework to these sports: a later sport module MAY register its own
 versioned API adapter under a sport-specific route family, reusing application
 services and the module's registered schema. Sport-specific transport code
@@ -16,7 +16,7 @@ into generic training, persistence, or event services.
 
 ### 1.1 Route policy
 
-The application exposes the NCAA basketball API, MLB API, and management API.
+The application exposes the NCAA basketball, MLB, NFL, and management APIs.
 Season data, properties, templates, and network artifacts use in-process
 repositories and services. Networks are discovered from their JSON manifests.
 
@@ -31,9 +31,9 @@ expose stack traces or backend internals.
 | `GET /ncaabb/networks` | None | `200`, persisted descriptor array | Return metadata only, not weights; sort deterministically. |
 | `GET /ncaabb/networks/summary` | None | `200`, summary object | Summarize the persisted descriptors without loading any model. Returns `sport`, `totalNetworks`, and four arrays sorted ascending: `networksByTrainingYear` and `networksByEvaluationYear` (`{year, networkCount}`; a network counts once for each distinct year it contains) and `networksByTrainingYears` and `networksByEvaluationYears` (`{years, networkCount}`; networks grouped by their exact set of years, so `[2016, 2017, 2022]` and `[2016, 2017, 2022, 2023]` are different groups). Declared before `/networks/{networkId}` so `summary` is not parsed as an ID. |
 | `GET /ncaabb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository. Invalid UUID is `400`; unknown ID returns the legacy empty optional with `200`. |
-| `POST /ncaabb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Run one training request synchronously. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report (§1.6 below), so every run reports its metrics, and retain no model. Invalid parameters are `400`; backend/repository failure is `500`. Do not report a model success when training failed. |
+| `POST /ncaabb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Run one training request synchronously. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report (§1.5 below), so every run reports its metrics, and retain no model. Invalid parameters are `400`; backend/repository failure is `500`. Do not report a model success when training failed. |
 | `POST /ncaabb/networks/batch` | Network descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor containing `batchTrainingRunId` | Assign the correlation/job ID before queuing work. The response MUST NOT race generation of the ID. Progress and terminal state are discoverable through management events. |
-| `POST /ncaabb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking or bracket CSV/text body | Reject absent year, unknown plugin year, malformed IDs, and invalid simulation requests. Emit start/end/exception events. |
+| `POST /ncaabb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking or bracket CSV/text body with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Reject absent year, unknown plugin year, malformed IDs, and invalid simulation requests. Emit start/end/exception events. |
 | `GET /ncaabb/tournamentYears` | None | `200`, array of `{ tournamentYear, pluginDescription, outputType }` | Include only registered/enabled plugins, with output type (`BRACKET` or `TEAM_RANKING`). |
 | `GET /ncaabb/trainingYears` | None | `200`, integer array | Return years declared by the NCAA participant manifest that have usable labels and matching season inputs. |
 | `GET /ncaabb/evaluate/networks/{networkId}/{evaluationYear}` | UUID and integer year | `200`, evaluated descriptor | Evaluate persisted or otherwise accessible model on the requested year, using the model's training-fitted preprocessor. Unknown model/year is `404`/`400`; invalid evaluation is an explicit error. |
@@ -67,7 +67,7 @@ the NCAA evaluation route.
 | `GET /mlb/networks/summary` | None | `200`, summary object | Summarize the persisted descriptors without loading any model. Returns `sport`, `totalNetworks`, and four arrays sorted ascending: `networksByTrainingYear` and `networksByEvaluationYear` (`{year, networkCount}`; a network counts once for each distinct year it contains) and `networksByTrainingYears` and `networksByEvaluationYears` (`{years, networkCount}`; networks grouped by their exact set of years, so `[2016, 2017, 2022]` and `[2016, 2017, 2022, 2023]` are different groups). Declared before `/networks/{networkId}` so `summary` is not parsed as an ID. |
 | `GET /mlb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository; unknown ID is empty optional with `200`. |
 | `POST /mlb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Train one model using MLB features and six declared outputs. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report and retain no model. |
-| `POST /mlb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, plugin-produced text | Supported plugin years are 2009 and 2023; output type is `TEAM_RANKING`. |
+| `POST /mlb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, plugin-produced text with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Supported plugin years are 2009 and 2023; output type is `TEAM_RANKING`. |
 | `GET /mlb/tournamentYears` | None | `200`, plugin descriptor array | Return registered MLB plugins only. |
 | `GET /mlb/trainingYears` | None | `200`, integer array | Return years declared by the MLB participant manifest that have usable labels and matching season inputs. |
 | `POST /mlb/networks/batch` | Descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor | Queue the batch and assign its correlation/job ID before work starts. |
@@ -76,7 +76,28 @@ MLB's current source DTO does not add a different wire schema. The same
 descriptor compatibility rules below apply, but the server resolves dimensions
 to 78 inputs and six outputs from the MLB module and rejects any mismatch.
 
-### 1.4 Network descriptor wire model
+### 1.4 NFL routes
+
+The NFL API uses the shared training, evaluation, model, batch, and tournament
+services with the NFL module's 46-input, six-output schema. Training performs
+evaluation using the requested evaluation years; no separate NFL evaluation
+HTTP route is required.
+
+| Method and path | Request | Success | Behavior |
+|---|---|---|---|
+| `GET /nfl/networks` | None | `200`, persisted descriptor array | List metadata without loading models. |
+| `GET /nfl/networks/summary` | None | `200`, summary object | Same summary shape and ordering as `/mlb/networks/summary`; declare before the ID route. |
+| `GET /nfl/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Persisted lookup; unknown ID returns the empty optional. |
+| `POST /nfl/networks` | Network descriptor JSON | `200`, persisted descriptor or unsaved training report | Run training and evaluation with the shared threshold and reporting rules. |
+| `POST /nfl/networks/batch` | Descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor | Assign a correlation/job ID before queueing. |
+| `POST /nfl/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking CSV with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Use NFL ranking years and the shared ranking contract; reject invalid requests. |
+| `GET /nfl/tournamentYears` | None | `200`, plugin descriptor array | Expose only registered usable NFL rankings with `TEAM_RANKING` output. |
+| `GET /nfl/trainingYears` | None | `200`, integer array | Return usable NFL participant years with matching season data. |
+
+NFL accepts the same training descriptor shape and validation rules as the
+other sports. Its identifiers and model manifests bind it to the NFL schema.
+
+### 1.5 Network descriptor wire model
 
 The compatibility JSON model MUST recognize these legacy fields. Fields
 marked runtime/result are typically populated by the service; request
@@ -85,7 +106,7 @@ validation MUST distinguish caller-controlled values from server-owned values.
 | Field | Meaning |
 |---|---|
 | `networkId` | UUID identity assigned before a model is trained. |
-| `numberOfInputs`, `numberOfOutputs` | Resolved dimensions; NCAA is 64 and 7, MLB is 78 and 6. The selected sport module owns these values. |
+| `numberOfInputs`, `numberOfOutputs` | Resolved dimensions; NCAA is 64 and 7, MLB is 78 and 6, NFL is 46 and 6. The selected sport module owns these values. |
 | `yearsToTrainNetwork`, `yearsToEvaluateNetwork` | Explicit disjoint year lists. |
 | `networkLayout` | `x`-separated full layout. Required for `USER_DEFINED[_RAND]`; ignored for `HOUR_GLASS` and `TAPERED_TREE`. In the descriptor, the resolved layout. |
 | `activationFunction`, `outputLayerActivation` | Hidden and output activation identifiers. |
@@ -94,6 +115,9 @@ validation MUST distinguish caller-controlled values from server-owned values.
 | `reportingInterval` (training request only, optional, replacement addition) | Positive integer epoch cadence for console progress lines; does not affect stopping. Default is every 10% of `maxNumberOfTrainingEpochs`. Invalid (zero/negative) values are rejected as `400`. |
 | `weightInit`, `updater`, `learningRuleLearningRate`, `beta1DecayScaleValue`, `l2RegularizationLambda` | Model construction and optimizer parameters. |
 | `normalizer` | Feature preprocessing choice; artifact also stores fitted state. |
+| `seed` | Optional integer. Omission selects a random integer from 0 through 1,099,511,627,776 inclusive for a single run and independently for each batch iteration. An explicit single-run seed is used directly; batch iteration seeds are the supplied seed plus the 1-based iteration number. Record the resolved seed. |
+| `shuffle` | Optional boolean, default `false`; when true, shuffle training rows each epoch using the resolved seed. |
+| `smoothTrainingData`, `smoothEvaluationData` | Optional independent booleans; override configured defaults for the corresponding dataset. Persist both resolved values in the model manifest. |
 | `networkType` | Sport/model type; NCAA legacy value is `NCAABB`. |
 | `whenTrained` | Legacy local date-time string format `yyyy-MM-dd HH:mm:ss`; replacement SHOULD use an unambiguous UTC timestamp in a versioned API. |
 | `networkSaved` | Whether artifact persistence completed. |
@@ -126,7 +150,7 @@ Additional legacy DTO fields and constraints:
   numbers, probability values outside their valid range, and incompatible
   activation/loss/output combinations.
 
-### 1.5 Management API
+### 1.6 Management API
 
 The management API remains available at `/management`; the `ManagementService`
 becomes an in-process service used by training, batch, save, evaluation, and
@@ -220,7 +244,7 @@ zero-event behavior, and start/finish/status derivation. Test them. The legacy
 summary DTO exposes computed average fields and extrema; it does not justify
 using event count as denominator when some events have no metrics.
 
-### 1.6 Error mapping
+### 1.7 Error mapping
 
 At minimum, map:
 
@@ -268,7 +292,9 @@ Required in-process capabilities:
   runtime properties through that module's registered configuration;
 - enumerate or validate supported years from the registered module's
   explicit manifest;
-- cache parsed data with defined invalidation and thread-safety;
+- cache validated parsed season and participant data for reuse by repeated
+  training, evaluation, and tournament requests, with defined invalidation
+  and thread-safety;
 - distinguish missing files from malformed files and report source path,
   year, line, and column.
 
@@ -276,6 +302,15 @@ Paths MUST be constructed from validated sport/year/file identifiers and
 resolved beneath configured read roots. Reject absolute paths, `..`, symbolic
 link escapes, and unsupported extensions. A missing file MUST NOT be converted
 to a fabricated empty matrix or `"NO DATA"` sentinel for internal consumers.
+
+Cache entries MUST be keyed by sport, year, and any input or parsing context
+that changes their contents. Reuse unchanged entries without re-reading or
+re-parsing season and participant file contents. Detect changes to every
+relevant source, including aliases, and invalidate or replace affected entries;
+missing or malformed changed sources MUST produce explicit errors rather than
+stale success. Make cached records immutable or protect them against mutation.
+Enforce an explicit capacity or other bound and a concurrency-safe loading and
+eviction policy; do not allow readers to observe partially loaded data.
 
 ### 2.2 Model repository and artifact index
 
@@ -396,6 +431,20 @@ Model objects and fitted preprocessors MUST be immutable after publication or
 protected during inference. Shared model caches MUST be bounded/thread-safe.
 Do not share mutable training model state between concurrent jobs.
 
+Execution MUST bound unnecessary memory, file I/O, and native resources for
+training, evaluation, and tournament workloads. Release temporary models,
+arrays, handles, and backend resources at the end of their useful lifetime,
+including on errors and cancellation. Apply runtime-specific cleanup at
+appropriate iteration or model boundaries without invalidating concurrent
+operations. Avoid unbounded intermediate collections, repeated input
+reconstruction, and repeated parsing of unchanged season data.
+
+Monitor process memory and, where supported, operating-system resource counts
+such as open handles or macOS Mach ports during representative sustained
+workloads. Document the selected measurements, thresholds, and workload.
+Distinguish live-object retention from native allocator reuse; reclamation of
+objects does not guarantee an immediate reduction in resident memory.
+
 ### 3.3 Health, startup, and shutdown
 
 Startup MUST fail visibly if required configuration is invalid, an enabled
@@ -426,7 +475,7 @@ so.
 
 ## 4. Compatibility contract
 
-The replacement MUST follow these contracts consistently across both sport
+The application MUST follow these contracts consistently across all sport
 applications:
 
 1. Unknown `GET /ncaabb/networks/{id}` returns `200` with the legacy empty

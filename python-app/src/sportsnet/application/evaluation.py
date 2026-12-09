@@ -50,8 +50,6 @@ class EvaluationService:
         self, sport: str, model_id: str, evaluation_year: int
     ) -> Mapping[str, object]:
         schema = self.registry.get(sport)
-        if evaluation_year not in schema.training_years:
-            raise ValidationError(f"unsupported evaluation year: {evaluation_year}")
         correlation_id = str(uuid.uuid4())
         started = time.monotonic()
         self.management.create(

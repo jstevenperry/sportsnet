@@ -1,3 +1,3 @@
-"""Sportsnet's combined NCAA basketball and MLB application."""
+"""Sportsnet's combined NCAA basketball, MLB, and NFL application."""
 
 __version__ = "0.1.0"

@@ -51,12 +51,13 @@ def _create_mlb_data(root: Path) -> None:
 def sample_request() -> dict:
     request = json.loads(REQUEST_PATH.read_text(encoding="utf-8"))
     # Years and structure come from mlb-batch-training.json (identical to
-    # mlb-training.json). Only runtime-cost knobs are overridden for speed.
+    # mlb-training.json). Override runtime-cost knobs and seed for stability.
     request.update(
         numberOfBatchIterations=2,
         maxNumberOfTrainingEpochs=1,
         maxNetworkError=1.0,
         networkPerformanceThreshold=0,
+        seed=17,
     )
     return request
 

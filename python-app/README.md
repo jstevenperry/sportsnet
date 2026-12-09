@@ -2,7 +2,7 @@
 
 A FastAPI service that trains neural networks (Keras) on team season statistics
 and uses them to predict how far each team will go in a tournament. It supports
-NCAA basketball (`ncaabb`) and MLB (`mlb`). This is the Python port of the
+NCAA basketball (`ncaabb`), MLB (`mlb`), and NFL (`nfl`). This is the Python port of the
 original Java application.
 
 Run all commands from `python-app/`. Python 3.12 and `uv` are required.
@@ -45,6 +45,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 | `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
 | `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
 | `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
+| `SPORTSNET_SMOOTH_TRAINING_DATA`, `SPORTSNET_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
 | `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
 | `SPORTSNET_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
 
@@ -68,7 +69,7 @@ are unused and can be deleted.
 A network is a classifier. Its inputs are one team's season statistics for one
 year, and its outputs are probabilities over a fixed set of classes that
 describe how far the team went in the tournament (seven classes for NCAA
-basketball, six for MLB). Training teaches the network to predict that outcome
+basketball, six for MLB and NFL). Training teaches the network to predict that outcome
 from the statistics.
 
 Every request names two disjoint sets of years:
@@ -116,7 +117,7 @@ request plus `numberOfBatchIterations`:
   "maxNumberOfTrainingEpochs": 1000,
   "maxNetworkError": 0.10,
   "networkPerformanceThreshold": 50,
-  "seed": 17
+  "shuffle": true
 }
 ```
 
@@ -128,9 +129,16 @@ management events, which can be polled for completion.
 How a batch behaves:
 
 - **Independent iterations.** Each iteration trains one network exactly as a
-  single request would, with its own seed (the request seed offset by the
-  iteration number). Each one may be saved, rejected by evaluation, or fail to
-  reach the training target.
+  single request would. When `seed` is omitted, each iteration independently
+  chooses a random integer from 0 through 1,099,511,627,776, inclusive; repeats
+  are possible.
+  For reproducibility, an explicit `seed` uses that seed plus the iteration
+  number. A single run uses the explicit seed directly, or chooses a random
+  seed in the same range if omitted. Seeds are recorded in saved manifests
+  and batch iteration events, and in reports for unsaved single runs.
+- **Shuffling.** Set `"shuffle": true` in either request JSON to shuffle
+  training rows each epoch; it defaults to `false`. Evaluation rows are not
+  shuffled.
 - **Only survivors are kept.** Networks are saved as soon as they pass the
   evaluation threshold, so a batch can stop or be cancelled without losing the
   networks already saved.
@@ -178,13 +186,39 @@ The server works through these steps:
    `probability x (class index + tournamentDistanceFactor)`, so networks that
    expect a deeper tournament run produce higher scores.
 3. **Combine.** Each team's score is the **sum** of its distance scores across
-   all networks that were used, as in the original Java application.
+   all networks that were used, as in the original Java application. The
+   response carries the number used in an `X-Networks-Used` header.
    Because every team is scored by the same networks, summing and averaging
    rank the teams identically; only the reported number differs. Networks that
    were skipped contribute nothing.
 4. **Render.** The plugin formats the result. The NCAA 2024 plugin returns a
    CSV ranking with the header `Rank,Team Name,Tournament Score`, highest score
    first.
+
+For NFL simulations, the server also compares the rankings with historical
+playoff results when `<resource_root>/NFL/data/<season>/playoff_results.csv`
+exists. The CSV has the header
+`Week,Day,Date,Winner/tie,,Loser/tie,Date,PtsW,PtsL`; each game row supplies
+the round (`WildCard`, `Division`, `ConfChamp`, or `SuperBowl`), winner, loser,
+and scores. The file must contain all four rounds and consistent advancement.
+Team names use the same NFL normalization and aliases as season data.
+
+The server log reports the number of networks used and how often the
+higher-ranked team won each actual matchup,
+by round and overall, plus how many playoff teams are in the top N rankings
+(where N is the number of playoff teams), and the champion's and runner-up's
+ranks. Ties use the same team-name ordering as the ranking CSV. This is a
+retrospective comparison against actual matchups, not a simulated bracket.
+The log also displays a predicted bracket as a tree, from the Super Bowl back
+to the Wild Card games and byes. Each pick advances the higher-ranked team
+into the next predicted matchup, even if it lost in reality. A pick is marked
+correct when that team actually advanced in the same round, even if it played
+a different opponent. The bracket uses fixed slots reconstructed from the
+actual results; it is an approximation, not NFL reseeding, and its later slots
+are informed by actual results that were not known before the playoffs.
+When the file is absent, invalid, unreadable, or references teams absent from
+the rankings, the log explains why the comparison is unavailable. The
+simulation still returns its ranking CSV.
 
 Requested network IDs are de-duplicated, so a repeated ID is only counted once.
 While the run progresses, the server logs one line per network with that
@@ -195,7 +229,14 @@ failure as management events. See
 
 ## Data handling notes
 
-- Blank numeric season statistics are filled with zero for NCAA and MLB.
+- Blank numeric season statistics are filled with zero for NCAA, MLB, and NFL.
+- NFL uses 46 offense and defense inputs and excludes defensive rushing yards
+  allowed per attempt. Washington's historical names are canonicalized to
+  Washington Commanders. NFL simulations produce rankings, not brackets.
+- Smoothing is off by default. When enabled for NFL, one extra example is
+  added for each team with at least three playoff victories. For NCAA the
+  class-dependent multiplicities are used. MLB does not support smoothing.
+  The selected training and evaluation settings are saved in the model manifest.
 - NCAA training and evaluation use only each year's tournament participants.
   Unmatched participants are excluded for the affected year with a warning
   about possible missing aliases or season rows. NCAA tournament inference
@@ -307,12 +348,16 @@ server:
     <year>-Team-Pitching.csv
     <year>-Team-Fielding.csv
     playoff-results.csv
+  NFL/data/<year>/
+    <year>-Team-Offense.csv
+    <year>-Team-Defense.csv
+    <year>-<year+1>-tournament_result.csv
 ```
 
 Provide files for every requested training and evaluation year. The sample
-requests use NCAA training year 2023/evaluation year 2022 and MLB training
-year 2022/evaluation year 2021. Supply the corresponding production resources
-under the configured resource root.
+requests list their training and evaluation years in the request JSON. NFL
+season years are 2009–2023 and participant years are 2009–2022; NFL ranking
+years 2009 and 2021–2023 are exposed when their season files are usable.
 
 Start the app in one terminal:
 
@@ -330,6 +375,10 @@ uv run python tests/integration/training_client.py \
 uv run python tests/integration/training_client.py \
   --sport mlb \
   --request tests/integration/requests/mlb-training.json
+
+uv run python tests/integration/training_client.py \
+  --sport nfl \
+  --request tests/integration/requests/nfl-training.json
 ```
 
 For an NCAABB batch request, run the batch client:
@@ -353,7 +402,9 @@ uv run python tests/integration/simulation_client.py \
 
 The client gets saved network IDs from `/{sport}/networks`, then posts them with
 the selected year to `/{sport}/simulations`. It prints the returned ranking CSV
-to standard output; pass `--base-url` to use a different server.
+to standard output; pass `--base-url` to use a different server. The completion
+message reports the networks actually used, taken from the response's
+`X-Networks-Used` header, out of the number requested.
 
 A saved network is skipped (with a warning event) for a simulation when the
 tournament year is one of its training or evaluation years, or when those years

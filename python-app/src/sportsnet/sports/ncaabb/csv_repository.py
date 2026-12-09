@@ -48,8 +48,6 @@ def load_ncaabb_participants(
     year: int,
     aliases: Mapping[str, str] | None = None,
 ) -> tuple[TournamentParticipant, ...]:
-    if year not in NCAABB.training_years:
-        raise ValidationError(f"unsupported NCAA participant year: {year}")
     return _load_participants(path, year, NCAABB.output_classes, aliases)
 
 
@@ -107,8 +105,6 @@ def load_ncaabb_season(
     *,
     participant_names: Set[str] | None = None,
 ) -> dict[str, SeasonData]:
-    if year not in NCAABB.season_years:
-        raise ValidationError(f"unsupported NCAA season year: {year}")
     maps: list[dict[str, tuple[float, ...]]] = []
     for (filename, width), columns in zip(_FILES, _FEATURE_COLUMNS, strict=True):
         path = directory / filename

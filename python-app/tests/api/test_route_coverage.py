@@ -57,7 +57,10 @@ class _Tournaments:
         return ({"tournamentYear": 2024, "outputType": "TEAM_RANKING"},)
 
     def run(self, sport: str, request):
-        return "Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
+        return self.run_counted(sport, request)[0]
+
+    def run_counted(self, sport: str, request):
+        return "Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n", 1
 
 
 class _Evaluation:
@@ -128,6 +131,7 @@ def test_sport_routes_cover_years_batch_simulation_and_evaluation(
         assert simulation.status_code == 200
         assert simulation.headers["content-type"] == "text/plain; charset=utf-8"
         assert simulation.text.endswith("1,Alpha,1.0000\n")
+        assert simulation.headers["x-networks-used"] == "1"
 
         evaluation = client.get(f"/ncaabb/evaluate/networks/{network_id}/2021")
         assert evaluation.json() == {

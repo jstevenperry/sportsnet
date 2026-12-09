@@ -72,6 +72,7 @@ def sample_request() -> dict:
         outputLayerActivation="SOFTMAX",
         l2RegularizationLambda=0.001,
         learningRuleLearningRate=0.005,
+        seed=17,
     )
     return request
 

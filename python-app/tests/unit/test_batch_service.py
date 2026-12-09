@@ -25,7 +25,9 @@ class _BlockingTraining:
         self.finished = Event()
         self.correlations: list[str] = []
 
-    def train(self, request, cancellation=None, *, correlation_id=None, batch=False):
+    def train(
+        self, request, cancellation=None, *, correlation_id=None, batch=False
+    ):
         self.correlations.append(correlation_id)
         self.started.set()
         self.release.wait(timeout=3)
@@ -96,6 +98,43 @@ def test_previous_outcome_is_released_before_next_iteration(tmp_path: Path) -> N
     service.shutdown()
     assert training.count == 2
     assert training.previous is not None and training.previous() is None
+
+
+def test_batch_generates_and_records_a_seed_per_iteration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Training:
+        seeds: list[int] = []
+
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            self.seeds.append(request.seed)
+            return TrainingOutcome(
+                "completed_below_threshold", "model-id", None, None, 1,
+                "maximum_epochs_reached", (1, 2, 2), _METRICS, 0.25, (0, 1),
+            )
+
+    seeds = iter((0, 1_099_511_627_776))
+    monkeypatch.setattr("sportsnet.application.batch.random_seed", lambda: next(seeds))
+    training = Training()
+    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    service = BatchService(training=training, management=management)
+    service._capacity.acquire()
+    service._run("run", replace(_request(), seed=None), 2, Event())
+    service.shutdown()
+    events = management.search(correlation_id="run")
+    iterations = [
+        event
+        for event in events
+        if event.management_event_type
+        == ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END
+    ]
+    assert training.seeds == [0, 1_099_511_627_776]
+    assert sorted(event.additional_context["seed"] for event in iterations) == [
+        0,
+        1_099_511_627_776,
+    ]
 
 
 def test_batch_id_is_assigned_before_enqueue_and_capacity_is_bounded(

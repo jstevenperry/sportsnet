@@ -29,8 +29,6 @@ class SportSchema:
             raise ValueError("season years must be unique and ascending")
         if tuple(sorted(set(self.training_years))) != self.training_years:
             raise ValueError("training years must be unique and ascending")
-        if not set(self.training_years).issubset(self.season_years):
-            raise ValueError("training years must also have season data")
         if self.smoothing_multiplicities is not None and (
             len(self.smoothing_multiplicities) != len(self.output_classes)
             or any(value < 1 for value in self.smoothing_multiplicities)

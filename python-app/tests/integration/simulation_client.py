@@ -49,7 +49,7 @@ def main() -> int:
         type=_port,
         help="Server port; overrides any port in --base-url",
     )
-    parser.add_argument("--sport", choices=("ncaabb", "mlb"), required=True)
+    parser.add_argument("--sport", choices=("ncaabb", "mlb", "nfl"), required=True)
     parser.add_argument(
         "--tournament-year",
         type=int,
@@ -136,6 +136,7 @@ def main() -> int:
         with urlopen(request, timeout=args.timeout) as response:
             result = response.read().decode("utf-8")
             content_type = response.headers.get("Content-Type", "")
+            networks_used = response.headers.get("X-Networks-Used", "")
         if not content_type.startswith("text/plain") or not result.startswith(
             "Rank,Team Name,Tournament Score\n"
         ):
@@ -144,9 +145,14 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+        used = (
+            f"{networks_used} of {len(network_ids)} requested"
+            if networks_used.isdigit()
+            else f"up to {len(network_ids)} requested"
+        )
         print(
             f"Simulation completed for {args.sport} {args.tournament_year} "
-            f"using {len(network_ids)} trained networks.",
+            f"using {used} trained networks.",
             file=sys.stderr,
         )
         sys.stdout.write(result)
