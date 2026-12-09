@@ -20,6 +20,7 @@ from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +64,12 @@ class TournamentService:
         plugin_available: Callable[[TournamentPlugin], bool] | None = None,
         nfl_playoff_results: Callable[[int], tuple[PlayoffGame, ...] | None]
         | None = None,
+        status: StatusService | None = None,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
         self.registry = registry
+        self.status = status or StatusService()
         self.data = data
         self.models = models
         self.backend = backend
@@ -139,6 +142,7 @@ class TournamentService:
         schema = self.registry.get(sport)
         correlation_id = str(uuid.uuid4())
         started = time.monotonic()
+        self.status.start_run(RunType.SIMULATION, schema.sport_id, correlation_id)
         self.management.create(
             management_event_type=ManagementEventType.RUN_SIMULATION_START,
             sport=schema.sport_id,
@@ -153,12 +157,16 @@ class TournamentService:
             team_names = sorted(teams)
             matrix = np.asarray([teams[name].features for name in team_names])
             valid_models = 0
+            self.status.set_activity(correlation_id, "filtering")
             eligible_ids = self._eligible_model_ids(
                 model_ids, schema, year, correlation_id
             )
             total = len(eligible_ids)
             loop_started = time.monotonic()
             for position, model_id in enumerate(eligible_ids, start=1):
+                self.status.set_activity(
+                    correlation_id, "scoring", Progress(position, total)
+                )
                 model_started = time.monotonic()
                 try:
                     used = self._score_model(
@@ -184,8 +192,10 @@ class TournamentService:
                 )
             if valid_models == 0:
                 raise ValidationError("no valid persisted models remain for simulation")
+            self.status.set_activity(correlation_id, "ranking")
             output = _ranking_csv(aggregated)
         except Exception:
+            self.status.end_run(correlation_id, Outcome.FAILED)
             try:
                 self.management.create(
                     management_event_type=ManagementEventType.EXCEPTION,
@@ -203,6 +213,7 @@ class TournamentService:
             elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
             additional_context={"modelsUsed": valid_models},
         )
+        self.status.end_run(correlation_id, Outcome.COMPLETED)
         if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
             self._log_nfl_playoff_comparison(year, aggregated, valid_models)
         return output, valid_models
@@ -531,8 +542,7 @@ def _nfl_playoff_bracket(
     lines.append("  Bracket picks actually advancing:")
     for round_name in ROUNDS:
         lines.append(
-            f"    {round_names[round_name]}: "
-            f"{correct[round_name]}/{total[round_name]}"
+            f"    {round_names[round_name]}: {correct[round_name]}/{total[round_name]}"
         )
     lines.append(f"    Overall: {sum(correct.values())}/{sum(total.values())}")
     return lines

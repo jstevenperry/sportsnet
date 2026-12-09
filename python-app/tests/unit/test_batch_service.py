@@ -14,8 +14,37 @@ from sportsnet.application.training import TrainingOutcome, TrainingRequest
 from sportsnet.domain.errors import RepositoryError, TrainingCancelled, ValidationError
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.metrics import calculate_metrics
+from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 _METRICS = calculate_metrics([0, 1], [[1, 0], [1, 0]], (0, 1))
+
+
+class _RecordingManagement(ManagementService):
+    """Keeps created events in memory and counts read-backs."""
+
+    def __init__(self, database: Path) -> None:
+        super().__init__(SQLiteEventStore(database))
+        self.created: list = []
+        self.reads = 0
+
+    def create(self, **kwargs):
+        event = super().create(**kwargs)
+        self.created.append(event)
+        return event
+
+    def list_all(self):
+        self.reads += 1
+        return tuple(self.created)
+
+    def search(self, *, correlation_id=None, sport=None, event_types=(), **kwargs):
+        self.reads += 1
+        return tuple(
+            event
+            for event in self.created
+            if (correlation_id is None or event.correlation_id == correlation_id)
+            and (sport is None or event.sport == sport)
+            and (not event_types or event.management_event_type in event_types)
+        )
 
 
 class _BlockingTraining:
@@ -25,9 +54,7 @@ class _BlockingTraining:
         self.finished = Event()
         self.correlations: list[str] = []
 
-    def train(
-        self, request, cancellation=None, *, correlation_id=None, batch=False
-    ):
+    def train(self, request, cancellation=None, *, correlation_id=None, batch=False):
         self.correlations.append(correlation_id)
         self.started.set()
         self.release.wait(timeout=3)
@@ -91,13 +118,49 @@ def test_previous_outcome_is_released_before_next_iteration(tmp_path: Path) -> N
             )
 
     training = Training()
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=training, management=management)
     service._capacity.acquire()
     service._run("run", _request(), 2, Event())
     service.shutdown()
     assert training.count == 2
     assert training.previous is not None and training.previous() is None
+
+
+def test_batch_counts_persisted_networks_and_keeps_request_body(
+    tmp_path: Path,
+) -> None:
+    class Training:
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            return TrainingOutcome(
+                "persisted",
+                "model-id",
+                None,
+                None,
+                1,
+                "max_network_error_reached",
+                (1, 2, 2),
+                _METRICS,
+                0.25,
+                (0, 1),
+            )
+
+    status = StatusService()
+    service = BatchService(
+        training=Training(),
+        management=_RecordingManagement(tmp_path / "events.sqlite"),
+        status=status,
+    )
+    body = {"sport": "NCAABB", "numberOfBatchIterations": 2}
+    service._capacity.acquire()
+    service._run("run", _request(), 2, Event(), request_body=body)
+    service.shutdown()
+
+    run = status.snapshot().to_dict()["runs"][0]
+    assert run["savedNetworks"] == 2
+    assert run["requestBody"] == body
 
 
 def test_batch_generates_and_records_a_seed_per_iteration(
@@ -111,14 +174,22 @@ def test_batch_generates_and_records_a_seed_per_iteration(
         ):
             self.seeds.append(request.seed)
             return TrainingOutcome(
-                "completed_below_threshold", "model-id", None, None, 1,
-                "maximum_epochs_reached", (1, 2, 2), _METRICS, 0.25, (0, 1),
+                "completed_below_threshold",
+                "model-id",
+                None,
+                None,
+                1,
+                "maximum_epochs_reached",
+                (1, 2, 2),
+                _METRICS,
+                0.25,
+                (0, 1),
             )
 
     seeds = iter((0, 1_099_511_627_776))
     monkeypatch.setattr("sportsnet.application.batch.random_seed", lambda: next(seeds))
     training = Training()
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=training, management=management)
     service._capacity.acquire()
     service._run("run", replace(_request(), seed=None), 2, Event())
@@ -212,7 +283,7 @@ def test_failed_iteration_logs_exception_chain_and_batch_context(
             except OSError as error:
                 raise RepositoryError("model file publication failed") from error
 
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=_FailingTraining(), management=management)
     service._capacity.acquire()
     with caplog.at_level(logging.ERROR, logger="sportsnet.application.batch"):
@@ -240,7 +311,7 @@ def test_cancelled_iteration_logs_reason(
         ):
             raise TrainingCancelled("training cancelled before persistence")
 
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=_CancelledTraining(), management=management)
     service._capacity.acquire()
     with caplog.at_level(logging.WARNING, logger="sportsnet.application.batch"):
@@ -290,7 +361,7 @@ def test_batch_logs_iteration_position_and_results(
         "sportsnet.application.batch.time",
         SimpleNamespace(monotonic=lambda: next(times)),
     )
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=_Training(), management=management)
     service._capacity.acquire()
     with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
@@ -431,7 +502,7 @@ def test_batch_summary_distinguishes_evaluation_rejection_and_failure(
                 (0, 1),
             )
 
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=_Training(), management=management)
     service._capacity.acquire()
     with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
@@ -475,7 +546,7 @@ def test_batch_summary_reports_cancellation(
         ):
             raise TrainingCancelled("cancelled during training")
 
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=_Training(), management=management)
     cancellation = Event()
     if before_start:
@@ -558,16 +629,17 @@ def test_batch_accuracy_statistics(
                 (0, 1),
             )
 
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
+    management = _RecordingManagement(tmp_path / "events.sqlite")
     service = BatchService(training=Training(), management=management)
     service._capacity.acquire()
     with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
         service._run("run-accuracy", _request(), len(accuracies), Event())
     service.shutdown()
 
+    assert management.reads == 0
     end = next(
         event
-        for event in management.list_all()
+        for event in management.created
         if event.management_event_type == ManagementEventType.TRAIN_NETWORK_BATCH_END
     )
     context = end.additional_context
@@ -589,26 +661,6 @@ def test_batch_accuracy_statistics(
     )
     assert f"Mean accuracy:                    {expected_mean * 100:.2f}%" in summary
     assert f"Median accuracy:                  {expected_median * 100:.2f}%" in summary
-
-
-def test_batch_releases_capacity_when_accuracy_query_fails(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    class BrokenSearchStore(SQLiteEventStore):
-        def search(self, **kwargs):
-            raise RepositoryError("accuracy query failed")
-
-    management = ManagementService(BrokenSearchStore(tmp_path / "events.sqlite"))
-    service = BatchService(training=_BlockingTraining(), management=management)
-    cancellation = Event()
-    cancellation.set()
-    service._capacity.acquire()
-    with pytest.raises(RepositoryError, match="accuracy query failed"):
-        service._run("run-query-failure", _request(), 1, cancellation)
-    assert service._capacity.acquire(blocking=False)
-    service._capacity.release()
-    service.shutdown()
-    assert "Failed to calculate batch accuracy summary" in caplog.text
 
 
 def test_batch_summary_counts_cancellation_between_iterations(
@@ -788,3 +840,99 @@ def test_estimate_remaining_uses_average_iteration_time() -> None:
     assert _estimate_remaining(completed=20, remaining=0, total_seconds=2000) == (
         "00:00:00"
     )
+
+
+class _RecordingStatus(StatusService):
+    """Records status calls in order so tests can assert the phase sequence."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple] = []
+
+    def start_run(self, run_type, sport, correlation_id, request_body=None):
+        self.calls.append(("start", run_type))
+        super().start_run(run_type, sport, correlation_id, request_body=request_body)
+
+    def set_activity(self, correlation_id, activity, progress=None):
+        self.calls.append(("activity", activity, progress))
+        super().set_activity(correlation_id, activity, progress)
+
+    def end_run(self, correlation_id, outcome):
+        self.calls.append(("end", outcome))
+        super().end_run(correlation_id, outcome)
+
+
+def test_batch_reports_iteration_progress_then_summary_to_status(
+    tmp_path: Path,
+) -> None:
+    class Training:
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            return TrainingOutcome(
+                "completed_below_threshold",
+                "model-id",
+                {},
+                None,
+                1,
+                "maximum_epochs_reached",
+                (1, 2, 2),
+                _METRICS,
+                0.25,
+                (0, 1),
+            )
+
+    status = _RecordingStatus()
+    management = _RecordingManagement(tmp_path / "events.sqlite")
+    service = BatchService(training=Training(), management=management, status=status)
+    service._capacity.acquire()
+    service._run("run", _request(), 2, Event())
+    service.shutdown()
+
+    assert status.calls == [
+        ("start", RunType.BATCH_TRAINING),
+        ("activity", "training", Progress(1, 2)),
+        ("activity", "training", Progress(2, 2)),
+        ("activity", "summarizing", None),
+        ("end", Outcome.COMPLETED),
+    ]
+
+
+def test_cancelled_batch_reports_failed_outcome_to_status(tmp_path: Path) -> None:
+    cancellation = Event()
+    cancellation.set()
+
+    class Training:
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            raise AssertionError("no iteration should start after cancellation")
+
+    status = _RecordingStatus()
+    management = _RecordingManagement(tmp_path / "events.sqlite")
+    service = BatchService(training=Training(), management=management, status=status)
+    service._capacity.acquire()
+    service._run("run", _request(), 2, cancellation)
+    service.shutdown()
+
+    assert status.calls[-1] == ("end", Outcome.FAILED)
+
+
+def test_failed_batch_reports_failed_outcome_to_status(tmp_path: Path) -> None:
+    class FailingTraining:
+        def train(
+            self, request, cancellation=None, *, correlation_id=None, batch=False
+        ):
+            raise RepositoryError("model file publication failed")
+
+    status = _RecordingStatus()
+    management = _RecordingManagement(tmp_path / "events.sqlite")
+    service = BatchService(
+        training=FailingTraining(), management=management, status=status
+    )
+    service._capacity.acquire()
+    service._run("run", _request(), 1, Event())
+    service.shutdown()
+
+    assert status.calls[-1] == ("end", Outcome.FAILED)
+    assert ("start", RunType.BATCH_TRAINING) in status.calls

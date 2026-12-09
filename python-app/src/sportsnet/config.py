@@ -14,7 +14,11 @@ class AppSettings(BaseSettings):
 
     service_id: str = "sportsnet-python"
     bind_host: str = "127.0.0.1"
-    port: int = Field(default=8287, ge=1, le=65535)
+    port_start: int = Field(default=8287, ge=1, le=65535)
+    port_end: int = Field(default=8400, ge=1, le=65535)
+    cors_allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
     resource_root: Path = Path("resources")
     event_database: Path | None = None
     performance_threshold: float = Field(default=70.0, ge=0, le=100)
@@ -33,6 +37,12 @@ class AppSettings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_port_range(self) -> "AppSettings":
+        if self.port_end < self.port_start:
+            raise ValueError("sportsnet.port.end must not be less than start")
+        return self
 
     @model_validator(mode="after")
     def default_event_database(self) -> "AppSettings":

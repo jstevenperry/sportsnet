@@ -948,6 +948,16 @@ defaults or fail startup with a clear missing/invalid-setting diagnostic.
 Document every chosen default, validate ranges and cross-field combinations,
 and test both defaulting and invalid configuration.
 
+### 5.1 Replacement operational settings
+
+These settings are new in the replacement. They have no legacy equivalent.
+
+| Setting | Default | Note |
+|---|---|---|
+| `sportsnet.port.start` | `8287` | First port tried at startup. |
+| `sportsnet.port.end` | `8400` | Last port tried, inclusive. Startup fails if none is free. |
+| `sportsnet.cors.allowed-origins` | `["http://localhost:3000"]` | Origins allowed by CORS. The default is the Next.js development server. |
+
 ## 6. Source map
 
 Primary source evidence:

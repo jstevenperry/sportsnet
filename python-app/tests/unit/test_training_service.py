@@ -15,6 +15,7 @@ from sportsnet.domain.datasets import TrainingDataset
 from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import Outcome, RunType, StatusService
 
 
 @dataclass
@@ -60,7 +61,7 @@ class _Models:
 
 
 def _service(
-    tmp_path: Path, *, perfect: bool
+    tmp_path: Path, *, perfect: bool, status: StatusService | None = None
 ) -> tuple[TrainingService, _Models, _FakeBackend]:
     schema = SportSchema(
         sport_id="synthetic",
@@ -80,6 +81,7 @@ def _service(
         backend=backend,
         models=models,
         management=management,
+        status=status,
     )
     return service, models, backend
 
@@ -667,3 +669,54 @@ def test_saved_training_error_is_the_training_data_error_not_evaluation(
     assert models.last["training_metrics"].recall == pytest.approx(
         1 - models.last["training_error"]
     )
+
+
+class _RecordingStatus(StatusService):
+    """Records status calls in order so tests can assert the phase sequence."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple] = []
+
+    def start_run(self, run_type, sport, correlation_id):
+        self.calls.append(("start", run_type))
+        super().start_run(run_type, sport, correlation_id)
+
+    def set_activity(self, correlation_id, activity, progress=None):
+        self.calls.append(("activity", activity, progress))
+        super().set_activity(correlation_id, activity, progress)
+
+    def end_run(self, correlation_id, outcome):
+        self.calls.append(("end", outcome))
+        super().end_run(correlation_id, outcome)
+
+
+def test_single_training_reports_phases_to_status(tmp_path: Path) -> None:
+    status = _RecordingStatus()
+    service, _, _ = _service(tmp_path, perfect=True, status=status)
+    service.train(
+        TrainingRequest(
+            sport_id="synthetic",
+            training_years=(2020,),
+            evaluation_years=(2021,),
+            algorithm="USER_DEFINED",
+            user_layout="1x2x2",
+            hidden_layer_count=1,
+            max_epochs=4,
+            evaluation_interval=1,
+            max_network_error=0.1,
+            performance_threshold=70,
+            normalizer="NORMALIZER_STANDARDIZE",
+            seed=3,
+        )
+    )
+    activities = []
+    for call in status.calls:
+        if call[0] == "activity" and (not activities or activities[-1] != call):
+            activities.append(call)
+    assert status.calls[0] == ("start", RunType.SINGLE_TRAINING)
+    assert status.calls[-1] == ("end", Outcome.COMPLETED)
+    names = [call[1] for call in activities]
+    assert names[0] == "training"
+    assert names[names.index("evaluating") :] == ["evaluating", "results"]
+    assert all(call[2] is None for call in activities)

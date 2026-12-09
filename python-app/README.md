@@ -27,11 +27,12 @@ uv sync --frozen --extra dev
 uv run sportsnet
 ```
 
-By default, the server listens on `127.0.0.1:8287`. Set `SPORTSNET_PORT` to
-choose a different port, for example:
+The server binds to the first free port in the range `SPORTSNET_PORT_START` to
+`SPORTSNET_PORT_END` (default `8287`–`8400`) on `127.0.0.1`. The chosen port is
+logged at startup. To use a different range, for example:
 
 ```sh
-SPORTSNET_PORT=9000 uv run sportsnet
+SPORTSNET_PORT_START=9000 SPORTSNET_PORT_END=9010 uv run sportsnet
 ```
 
 ## Configuration
@@ -41,7 +42,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 
 | Variable | Purpose |
 | --- | --- |
-| `SPORTSNET_PORT` | HTTP port for the REST server (default `8287`; valid range `1–65535`). |
+| `SPORTSNET_PORT_START`, `SPORTSNET_PORT_END` | Inclusive port range the server scans for a free port (defaults `8287` and `8400`; `PORT_END` must be ≥ `PORT_START`). |
 | `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
 | `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
 | `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |

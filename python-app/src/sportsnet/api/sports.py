@@ -1,6 +1,8 @@
 """Transport adapters shared by sport-specific route families."""
 
 from collections.abc import Mapping
+from types import NoneType, UnionType
+from typing import Literal, Union, get_args, get_origin
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -15,36 +17,96 @@ from sportsnet.config import AppSettings
 from sportsnet.domain.errors import NotFoundError, ValidationError
 from sportsnet.domain.schemas import SportSchema
 
+# Allowed values for enumerated request fields. Each set is also the dropdown
+# choice list in the metadata route. Keep them in step with the adapters that
+# implement them (keras_backend, preprocessing, layouts).
+NormalizerName = Literal[
+    "NORMALIZER_STANDARDIZE",
+    "NORMALIZER_ZERO_TO_ONE",
+    "NORMALIZER_NEGATIVE_ONE_TO_ONE",
+]
+ActivationName = Literal[
+    "ELU",
+    "GELU",
+    "HARDSIGMOID",
+    "HARDTANH",
+    "IDENTITY",
+    "LEAKYRELU",
+    "MISH",
+    "RELU",
+    "RELU6",
+    "SELU",
+    "SIGMOID",
+    "SOFTMAX",
+    "SOFTPLUS",
+    "SOFTSIGN",
+    "SWISH",
+    "TANH",
+]
+OutputActivationName = Literal["SOFTMAX"]
+LossName = Literal["SPARSE_MCXENT"]
+OptimizerName = Literal[
+    "ADA_DELTA",
+    "ADA_GRAD",
+    "ADAM",
+    "ADA_MAX",
+    "AMS_GRAD",
+    "NADAM",
+    "RMS_PROP",
+    "SGD",
+]
+InitializerName = Literal[
+    "LECUN_NORMAL",
+    "LECUN_UNIFORM",
+    "NORMAL",
+    "ONES",
+    "RELU",
+    "RELU_UNIFORM",
+    "UNIFORM",
+    "XAVIER",
+    "XAVIER_UNIFORM",
+    "ZERO",
+]
+StructureAlgorithmName = Literal[
+    "HOUR_GLASS",
+    "TAPERED_TREE",
+    "USER_DEFINED",
+    "USER_DEFINED_RAND",
+]
+
 
 class TrainingRequestDto(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     years_to_train: list[int] = Field(alias="yearsToTrainNetwork", min_length=1)
     years_to_evaluate: list[int] = Field(alias="yearsToEvaluateNetwork", min_length=1)
-    network_structure_algorithm: str = Field(alias="networkStructureAlgorithm")
+    network_structure_algorithm: StructureAlgorithmName = Field(
+        alias="networkStructureAlgorithm"
+    )
     network_layout: str | None = Field(default=None, alias="networkLayout")
     number_of_hidden_layers: int | None = Field(
-        default=None, alias="numberOfHiddenLayers"
+        default=11, alias="numberOfHiddenLayers"
     )
     max_epochs: int = Field(default=1000, alias="maxNumberOfTrainingEpochs", gt=0)
     evaluation_interval: int = Field(default=10, alias="networkEvaluationIndex", gt=0)
     reporting_interval: int | None = Field(
         default=None, alias="reportingInterval", gt=0
     )
-    max_network_error: float = Field(default=0.01, alias="maxNetworkError", ge=0, le=1)
-    network_threshold: float | None = Field(default=None, alias="networkThreshold")
+    max_network_error: float = Field(default=0.02, alias="maxNetworkError", ge=0, le=1)
     network_performance_threshold: float | None = Field(
-        default=None, alias="networkPerformanceThreshold"
+        default=51, alias="networkPerformanceThreshold"
     )
-    normalizer: str = "NORMALIZER_STANDARDIZE"
-    activation: str = Field(default="RELU", alias="activationFunction")
-    output_activation: str = Field(default="SOFTMAX", alias="outputLayerActivation")
-    loss: str | None = Field(default=None, alias="outputLayerLossFunction")
-    general_loss: str | None = Field(default=None, alias="lossFunction")
-    optimizer: str = Field(default="ADAM", alias="updater")
-    initializer: str = Field(default="XAVIER_UNIFORM", alias="weightInit")
+    normalizer: NormalizerName = "NORMALIZER_STANDARDIZE"
+    activation: ActivationName = Field(default="RELU", alias="activationFunction")
+    output_activation: OutputActivationName = Field(
+        default="SOFTMAX", alias="outputLayerActivation"
+    )
+    loss: LossName | None = Field(default=None, alias="outputLayerLossFunction")
+    general_loss: LossName | None = Field(default=None, alias="lossFunction")
+    optimizer: OptimizerName = Field(default="ADAM", alias="updater")
+    initializer: InitializerName = Field(default="XAVIER_UNIFORM", alias="weightInit")
     learning_rate: float = Field(default=0.001, alias="learningRuleLearningRate", gt=0)
-    l2: float = Field(default=0.0, alias="l2RegularizationLambda", ge=0)
+    l2: float = Field(default=0.001, alias="l2RegularizationLambda", ge=0)
     seed: int | None = None
     shuffle: bool = False
     smooth_training_data: bool | None = Field(default=None, alias="smoothTrainingData")
@@ -99,6 +161,59 @@ class SimulationRequestDto(BaseModel):
     tournament_year: int = Field(alias="tournamentYear")
 
 
+def _field_type_name(annotation: object) -> str:
+    origin = get_origin(annotation)
+    if origin is UnionType or origin is Union:
+        members = [arg for arg in get_args(annotation) if arg is not NoneType]
+        if len(members) == 1:
+            return _field_type_name(members[0])
+        return "union"
+    if origin is Literal:
+        return "string"
+    if origin is list:
+        return "array"
+    if annotation is bool:
+        return "boolean"
+    if annotation is int:
+        return "integer"
+    if annotation is float:
+        return "number"
+    if annotation is str:
+        return "string"
+    if annotation is UUID:
+        return "uuid"
+    return "unknown"
+
+
+def _literal_choices(annotation: object) -> list[str] | None:
+    origin = get_origin(annotation)
+    if origin is UnionType or origin is Union:
+        members = [arg for arg in get_args(annotation) if arg is not NoneType]
+        if len(members) == 1:
+            return _literal_choices(members[0])
+        return None
+    if origin is Literal:
+        return [str(value) for value in get_args(annotation)]
+    return None
+
+
+def _metadata_fields(dto: type[BaseModel]) -> list[dict[str, object]]:
+    fields: list[dict[str, object]] = []
+    for name, field in dto.model_fields.items():
+        default = None if field.is_required() else field.default
+        fields.append(
+            {
+                "name": name,
+                "alias": field.alias or name,
+                "type": _field_type_name(field.annotation),
+                "required": field.is_required(),
+                "default": default,
+                "choices": _literal_choices(field.annotation),
+            }
+        )
+    return fields
+
+
 def create_sport_router(
     sport_id: str,
     dependencies: ApplicationDependencies,
@@ -110,12 +225,21 @@ def create_sport_router(
     def list_networks() -> tuple[Mapping[str, object], ...]:
         return dependencies.models.list_networks(sport_id)
 
-    # Declared before /networks/{network_id} so "summary" is not parsed as a UUID.
+    # Declared before /networks/{network_id} so "summary" and "metadata" are not
+    # parsed as UUIDs.
     @router.get(
         "/networks/summary", dependencies=[Depends(unknown_query_parameters(set()))]
     )
     def summarize_saved_networks() -> dict[str, object]:
         return summarize_networks(sport_id, dependencies.models.list_networks(sport_id))
+
+    @router.get(
+        "/networks/metadata", dependencies=[Depends(unknown_query_parameters(set()))]
+    )
+    def network_metadata() -> dict[str, object]:
+        fields = _metadata_fields(BatchRequestDto)
+        fields += _metadata_fields(SimulationRequestDto)
+        return {"fields": fields}
 
     @router.get(
         "/networks/{network_id}",
@@ -142,7 +266,11 @@ def create_sport_router(
         schema = dependencies.registry.get(sport_id)
         request = _to_training_request(body, sport_id, schema, settings)
         return dependencies.batch.submit(
-            request, number_of_iterations=body.number_of_batch_iterations
+            request,
+            number_of_iterations=body.number_of_batch_iterations,
+            request_body=body.model_dump(
+                by_alias=True, exclude_unset=True, mode="json"
+            ),
         )
 
     @router.get(
@@ -212,8 +340,6 @@ def _to_training_request(
     threshold = (
         body.network_performance_threshold
         if body.network_performance_threshold is not None
-        else body.network_threshold
-        if body.network_threshold is not None
         else settings.performance_threshold
     )
     user_defined = body.network_structure_algorithm in {

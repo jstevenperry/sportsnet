@@ -70,6 +70,7 @@ def install_error_handlers(app: FastAPI) -> None:
             content={
                 "code": error.code,
                 "message": str(error),
+                "details": [],
                 "correlationId": request.headers.get("x-correlation-id"),
             },
         )
@@ -100,6 +101,7 @@ def install_error_handlers(app: FastAPI) -> None:
             content={
                 "code": "internal_error",
                 "message": "internal server error",
+                "details": [],
                 "correlationId": request.headers.get("x-correlation-id"),
             },
         )

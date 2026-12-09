@@ -1,0 +1,61 @@
+import { probePort } from "@/lib/status-client";
+import type { FetchLike, Responder } from "@/lib/types";
+
+export interface ScanOptions {
+  baseUrl: string;
+  portStart: number;
+  portEnd: number;
+  timeoutMs: number;
+  fetchImpl?: FetchLike;
+}
+
+export async function scanPorts({
+  baseUrl,
+  portStart,
+  portEnd,
+  timeoutMs,
+  fetchImpl,
+}: ScanOptions): Promise<Responder[]> {
+  const ports = Array.from(
+    { length: portEnd - portStart + 1 },
+    (_, index) => portStart + index,
+  );
+  const results = await Promise.all(
+    ports.map((port) => probePort(baseUrl, port, timeoutMs, fetchImpl)),
+  );
+  return results.filter((result): result is Responder => result !== null);
+}
+
+export interface PollingOptions {
+  scan: () => Promise<Responder[]>;
+  intervalMs: number;
+  onResults: (results: Responder[]) => void;
+}
+
+/** Returns a stop function. The next scan is scheduled only after the current one finishes. */
+export function startPolling({
+  scan,
+  intervalMs,
+  onResults,
+}: PollingOptions): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const tick = async () => {
+    const startedAt = Date.now();
+    const results = await scan();
+    if (stopped) {
+      return;
+    }
+    onResults(results);
+    const elapsed = Date.now() - startedAt;
+    timer = setTimeout(tick, Math.max(0, intervalMs - elapsed));
+  };
+
+  void tick();
+
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}

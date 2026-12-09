@@ -1,0 +1,26 @@
+"""Port selection for the HTTP listener."""
+
+import errno
+import socket
+
+from sportsnet.domain.errors import SportsnetError
+
+
+class NoFreePortError(SportsnetError):
+    """Raised when every port in the configured range is in use."""
+
+
+def bind_first_free_port(host: str, start: int, end: int) -> socket.socket:
+    """Bind and return a listening socket on the first free port in [start, end]."""
+    for port in range(start, end + 1):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind((host, port))
+        except OSError as error:
+            sock.close()
+            if error.errno in (errno.EADDRINUSE, errno.EACCES):
+                continue
+            raise
+        sock.listen(128)
+        return sock
+    raise NoFreePortError(f"no free port in range {start}-{end} on {host}")

@@ -1,0 +1,98 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from sportsnet.adapters.sqlite_store import SQLiteEventStore
+from sportsnet.application.dependencies import ApplicationDependencies
+from sportsnet.application.management import ManagementService
+from sportsnet.config import AppSettings
+from sportsnet.main import create_app
+from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import Outcome, Progress, RunType, StatusService
+
+RUN_KEYS = {
+    "state",
+    "runType",
+    "sport",
+    "correlationId",
+    "startedAtMillis",
+    "endedAtMillis",
+    "activity",
+    "progress",
+    "outcome",
+    "savedNetworks",
+    "requestBody",
+}
+
+
+def _client(tmp_path: Path, status: StatusService) -> TestClient:
+    store = SQLiteEventStore(tmp_path / "events.sqlite")
+    dependencies = ApplicationDependencies(
+        registry=SportRegistry(()),
+        management=ManagementService(store),
+        training=SimpleNamespace(),
+        models=SimpleNamespace(),
+        status=status,
+    )
+    settings = AppSettings(
+        _env_file=None,
+        resource_root=tmp_path,
+        event_database=tmp_path / "events.sqlite",
+    )
+    return TestClient(create_app(settings, dependencies))
+
+
+def test_status_without_runs_returns_port_and_empty_run_list(tmp_path: Path) -> None:
+    response = _client(tmp_path, StatusService()).get("/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"port": None, "runs": []}
+
+
+def test_status_reports_bound_port(tmp_path: Path) -> None:
+    status = StatusService()
+    status.bind_port(8290)
+
+    body = _client(tmp_path, status).get("/status").json()
+
+    assert body["port"] == 8290
+    assert body["runs"] == []
+
+
+def test_status_during_run_reports_run_fields(tmp_path: Path) -> None:
+    status = StatusService()
+    status.bind_port(8287)
+    status.start_run(RunType.BATCH_TRAINING, "nfl", "corr-1")
+    status.set_activity("corr-1", "training", Progress(2, 5))
+
+    body = _client(tmp_path, status).get("/status").json()
+
+    assert body["port"] == 8287
+    assert len(body["runs"]) == 1
+    run = body["runs"][0]
+    assert set(run) == RUN_KEYS
+    assert run["state"] == "RUNNING"
+    assert run["runType"] == "BATCH_TRAINING"
+    assert run["sport"] == "nfl"
+    assert run["correlationId"] == "corr-1"
+    assert run["startedAtMillis"] is not None
+    assert run["endedAtMillis"] is None
+    assert run["activity"] == "training"
+    assert run["progress"] == {"current": 2, "total": 5, "percent": 40.0}
+    assert run["outcome"] is None
+
+
+def test_status_keeps_finished_runs_with_outcome(tmp_path: Path) -> None:
+    status = StatusService()
+    status.start_run(RunType.SIMULATION, "mlb", "corr-2")
+    status.end_run("corr-2", Outcome.FAILED)
+
+    body = _client(tmp_path, status).get("/status").json()
+
+    run = body["runs"][0]
+    assert run["state"] == "IDLE"
+    assert run["runType"] == "SIMULATION"
+    assert run["sport"] == "mlb"
+    assert run["endedAtMillis"] is not None
+    assert run["outcome"] == "FAILED"

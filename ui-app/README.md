@@ -1,0 +1,26 @@
+# SportsNet Control UI
+
+Next.js control app for SportsNet processes. It scans a port range on the local host, shows each SportsNet process and its runs, and starts single training, batch training, or simulation runs.
+
+## Configuration
+
+Set these environment variables (for example in `.env.local`). All are optional.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SPORTSNET_BASE_URL` | `http://localhost` | Scheme and host only; the port is appended per process. |
+| `NEXT_PUBLIC_SPORTSNET_PORT_START` | `8287` | First port in the scan range (inclusive). |
+| `NEXT_PUBLIC_SPORTSNET_PORT_END` | `8400` | Last port in the scan range (inclusive). |
+| `NEXT_PUBLIC_SPORTSNET_POLL_INTERVAL_MS` | `2000` | Delay between scans. |
+| `NEXT_PUBLIC_SPORTSNET_PORT_TIMEOUT_MS` | `500` | Per-port timeout for the `/status` probe. |
+| `NEXT_PUBLIC_SPORTSNET_SPORTS` | `mlb,nfl,ncaabb` | Comma-separated sports offered in the run form. |
+
+The app runs on `http://localhost:3000`, which the backend allows by default.
+
+## Scripts
+
+- `npm run dev` starts the dev server.
+- `npm run test` runs the Vitest suite once.
+- `npm run lint` runs ESLint.
+- `npm run build` builds the app.
+

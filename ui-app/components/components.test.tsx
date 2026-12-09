@@ -1,0 +1,359 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { ProcessList } from "@/components/ProcessList";
+import { RunTable } from "@/components/RunTable";
+import { RunForm } from "@/components/RunForm";
+import type { Responder, RunStatus } from "@/lib/types";
+
+const run = (overrides: Partial<RunStatus> = {}): RunStatus => ({
+  state: "RUNNING",
+  runType: "SINGLE_TRAINING",
+  sport: "mlb",
+  correlationId: "corr-1",
+  startedAtMillis: 1,
+  endedAtMillis: null,
+  activity: "Training",
+  progress: null,
+  outcome: null,
+  savedNetworks: null,
+  requestBody: null,
+  ...overrides,
+});
+
+describe("ProcessList", () => {
+  const responders: Responder[] = [
+    {
+      kind: "sportsnet",
+      port: 8287,
+      status: { port: 8287, runs: [] },
+    },
+    { kind: "unknown", port: 8300 },
+  ];
+
+  it("lists SportsNet processes and unknown responders with their ports", () => {
+    render(
+      <ProcessList responders={responders} selectedPort={null} onSelect={() => {}} />,
+    );
+
+    expect(screen.getByText(/8287/)).toBeTruthy();
+    expect(screen.getByText(/SportsNet/)).toBeTruthy();
+    expect(screen.getByText(/8300/)).toBeTruthy();
+    expect(screen.getByText(/unknown/i)).toBeTruthy();
+  });
+
+  it("reports the selected port on click", () => {
+    const onSelect = vi.fn();
+    render(
+      <ProcessList responders={responders} selectedPort={null} onSelect={onSelect} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /8300/ }));
+
+    expect(onSelect).toHaveBeenCalledWith(8300);
+  });
+});
+
+describe("RunTable", () => {
+  it("shows each run's fields", () => {
+    render(
+      <RunTable
+        runs={[
+          run({ outcome: "COMPLETED", state: "IDLE", activity: "Done" }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("SINGLE_TRAINING")).toBeTruthy();
+    expect(screen.getByText("IDLE")).toBeTruthy();
+    expect(screen.getByText("mlb")).toBeTruthy();
+    expect(screen.getByText("corr-1")).toBeTruthy();
+    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("COMPLETED")).toBeTruthy();
+  });
+
+  it("renders a progress bar when progress is known", () => {
+    render(
+      <RunTable
+        runs={[run({ progress: { current: 3, total: 10, percent: 30 } })]}
+      />,
+    );
+
+    const bar = screen.getByRole("progressbar");
+    expect(bar.getAttribute("aria-valuenow")).toBe("30");
+    expect(screen.getByText("3 / 10")).toBeTruthy();
+  });
+
+  it("shows 'Unknown total' when progress is null", () => {
+    render(<RunTable runs={[run({ progress: null })]} />);
+
+    expect(screen.getByText("Unknown total")).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("keeps finished runs in the list", () => {
+    render(
+      <RunTable
+        runs={[
+          run({ correlationId: "running-1" }),
+          run({ correlationId: "done-1", state: "IDLE", outcome: "FAILED" }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("running-1")).toBeTruthy();
+    expect(screen.getByText("done-1")).toBeTruthy();
+    expect(screen.getByText("FAILED")).toBeTruthy();
+  });
+});
+
+const fields = [
+  {
+    name: "years_to_train",
+    alias: "yearsToTrainNetwork",
+    type: "array",
+    required: true,
+    default: null,
+    choices: null,
+  },
+  {
+    name: "years_to_evaluate",
+    alias: "yearsToEvaluateNetwork",
+    type: "array",
+    required: true,
+    default: [2021],
+    choices: null,
+  },
+  {
+    name: "max_epochs",
+    alias: "maxNumberOfTrainingEpochs",
+    type: "integer",
+    required: false,
+    default: 500,
+    choices: null,
+  },
+  {
+    name: "normalizer",
+    alias: "normalizer",
+    type: "string",
+    required: false,
+    default: "MIN_MAX",
+    choices: ["MIN_MAX", "NONE"],
+  },
+];
+
+function fakeBackend(startResponse: () => Response) {
+  return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    async (url) => {
+      if (url.endsWith("/networks/metadata")) {
+        return new Response(JSON.stringify({ fields }), { status: 200 });
+      }
+      if (url.endsWith("/trainingYears")) {
+        return new Response(JSON.stringify([2019, 2020, 2021]), { status: 200 });
+      }
+      return startResponse();
+    },
+  );
+}
+
+function renderForm(fetchImpl: ReturnType<typeof fakeBackend>) {
+  return render(
+    <RunForm
+      baseUrl="http://localhost"
+      port={8287}
+      sports={["mlb"]}
+      fetchImpl={fetchImpl}
+    />,
+  );
+}
+
+function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
+  return fetchImpl.mock.calls.filter(
+    ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+  );
+}
+
+describe("RunForm", () => {
+  it("has no per-field use checkboxes", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    await screen.findByText("maxNumberOfTrainingEpochs");
+
+    expect(screen.queryAllByRole("checkbox", { name: /^Use / })).toHaveLength(0);
+  });
+
+  it("prefills fields that have defaults", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+
+    expect(
+      ((await screen.findByLabelText("maxNumberOfTrainingEpochs")) as HTMLInputElement)
+        .value,
+    ).toBe("500");
+  });
+
+  it("renders fields with choices as a dropdown preselected to the default", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+
+    const select = (await screen.findByLabelText("normalizer")) as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect(select.value).toBe("MIN_MAX");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "(not set)",
+      "MIN_MAX",
+      "NONE",
+    ]);
+  });
+
+  it("lists valid training years as checkboxes for each year field", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/,
+    });
+    expect(within(trainGroup).getAllByRole("checkbox")).toHaveLength(3);
+    const evalGroup = screen.getByRole("group", { name: /yearsToEvaluateNetwork/ });
+    expect(
+      (within(evalGroup).getByLabelText("2021") as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
+  it("un-selects a year from the other list when it is selected", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/ ,
+    });
+    const evalGroup = screen.getByRole("group", { name: /yearsToEvaluateNetwork/  });
+
+    fireEvent.click(within(trainGroup).getByLabelText("2021"));
+
+    expect(
+      (within(trainGroup).getByLabelText("2021") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(evalGroup).getByLabelText("2021") as HTMLInputElement).checked,
+    ).toBe(false);
+  });
+
+  it("blocks submission when a required field is blank", async () => {
+    const fetchImpl = fakeBackend(() => new Response("", { status: 200 }));
+    renderForm(fetchImpl);
+    await screen.findByRole("group", { name: /yearsToTrainNetwork/  });
+
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    expect(await screen.findByText(/yearsToTrainNetwork is required/)).toBeTruthy();
+    expect(postCalls(fetchImpl)).toHaveLength(0);
+  });
+
+  it("posts prefilled defaults and selected years, and shows success", async () => {
+    const fetchImpl = fakeBackend(() => new Response("{}", { status: 200 }));
+    renderForm(fetchImpl);
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/ ,
+    });
+    fireEvent.click(within(trainGroup).getByLabelText("2019"));
+
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    expect(await screen.findByText(/Run started/)).toBeTruthy();
+    const [url, init] = postCalls(fetchImpl)[0];
+    expect(url).toBe("http://localhost:8287/mlb/networks");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      yearsToTrainNetwork: ["2019"],
+      yearsToEvaluateNetwork: ["2021"],
+      maxNumberOfTrainingEpochs: 500,
+      normalizer: "MIN_MAX",
+    });
+  });
+
+  it("shows the server error message and details", async () => {
+    const fetchImpl = fakeBackend(
+      () =>
+        new Response(
+          JSON.stringify({
+            code: "BAD",
+            message: "Invalid request",
+            correlationId: "c-9",
+            details: ["first problem", "second problem"],
+          }),
+          { status: 400 },
+        ),
+    );
+    renderForm(fetchImpl);
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/ ,
+    });
+    fireEvent.click(within(trainGroup).getByLabelText("2020"));
+
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    expect(await screen.findByText(/Invalid request/)).toBeTruthy();
+    expect(screen.getByText("first problem")).toBeTruthy();
+    expect(screen.getByText("second problem")).toBeTruthy();
+  });
+});
+
+describe("RunTable saved networks and run again", () => {
+  const body = { sport: "mlb", numberOfBatchIterations: 3 };
+  const batch = (overrides: Partial<RunStatus> = {}) =>
+    run({
+      runType: "BATCH_TRAINING",
+      state: "IDLE",
+      outcome: "COMPLETED",
+      savedNetworks: 2,
+      requestBody: body,
+      ...overrides,
+    });
+
+  it("shows the saved network count", () => {
+    render(<RunTable runs={[batch()]} />);
+
+    expect(screen.getByText("Saved networks")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("posts the same batch body to the batch endpoint on Run again", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response("{}", { status: 202 }),
+    );
+    render(
+      <RunTable
+        runs={[batch()]}
+        baseUrl="http://localhost"
+        port={8287}
+        fetchImpl={fetchImpl}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+    await screen.findByText("Batch started (HTTP 202).");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8287/mlb/networks/batch",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(body) }),
+    );
+  });
+
+  it("omits Run again for non-batch runs", () => {
+    render(
+      <RunTable
+        runs={[run({ state: "IDLE", outcome: "COMPLETED" })]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
+  });
+
+  it("disables Run again while another run is active", () => {
+    render(
+      <RunTable
+        runs={[batch(), run({ correlationId: "active-1", state: "RUNNING" })]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Run again" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+});

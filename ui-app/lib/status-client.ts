@@ -1,0 +1,42 @@
+import type { FetchLike, Responder, StatusResponse } from "@/lib/types";
+
+export const defaultFetch: FetchLike = (input, init) => fetch(input, init);
+
+function isStatusResponse(value: unknown): value is StatusResponse {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "port" in value &&
+    "runs" in value &&
+    Array.isArray(value.runs)
+  );
+}
+
+export async function probePort(
+  baseUrl: string,
+  port: number,
+  timeoutMs: number,
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<Responder | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}:${port}/status`, {
+        method: "GET",
+        signal: controller.signal,
+      });
+    } catch {
+      return null;
+    }
+
+    const body: unknown = await response.json().catch(() => null);
+    if (response.ok && isStatusResponse(body)) {
+      return { kind: "sportsnet", port, status: body };
+    }
+    return { kind: "unknown", port };
+  } finally {
+    clearTimeout(timer);
+  }
+}

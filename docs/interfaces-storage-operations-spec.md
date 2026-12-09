@@ -32,7 +32,7 @@ expose stack traces or backend internals.
 | `GET /ncaabb/networks/summary` | None | `200`, summary object | Summarize the persisted descriptors without loading any model. Returns `sport`, `totalNetworks`, and four arrays sorted ascending: `networksByTrainingYear` and `networksByEvaluationYear` (`{year, networkCount}`; a network counts once for each distinct year it contains) and `networksByTrainingYears` and `networksByEvaluationYears` (`{years, networkCount}`; networks grouped by their exact set of years, so `[2016, 2017, 2022]` and `[2016, 2017, 2022, 2023]` are different groups). Declared before `/networks/{networkId}` so `summary` is not parsed as an ID. |
 | `GET /ncaabb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository. Invalid UUID is `400`; unknown ID returns the legacy empty optional with `200`. |
 | `POST /ncaabb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Run one training request synchronously. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report (§1.5 below), so every run reports its metrics, and retain no model. Invalid parameters are `400`; backend/repository failure is `500`. Do not report a model success when training failed. |
-| `POST /ncaabb/networks/batch` | Network descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor containing `batchTrainingRunId` | Assign the correlation/job ID before queuing work. The response MUST NOT race generation of the ID. Progress and terminal state are discoverable through management events. |
+| `POST /ncaabb/networks/batch` | Network descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor containing `batchTrainingRunId` | Assign the correlation/job ID before queuing work. The response MUST NOT race generation of the ID. Progress and terminal state are discoverable through `GET /status` (§1.8). |
 | `POST /ncaabb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking or bracket CSV/text body with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Reject absent year, unknown plugin year, malformed IDs, and invalid simulation requests. Emit start/end/exception events. |
 | `GET /ncaabb/tournamentYears` | None | `200`, array of `{ tournamentYear, pluginDescription, outputType }` | Include only registered/enabled plugins, with output type (`BRACKET` or `TEAM_RANKING`). |
 | `GET /ncaabb/trainingYears` | None | `200`, integer array | Return years declared by the NCAA participant manifest that have usable labels and matching season inputs. |
@@ -124,8 +124,8 @@ validation MUST distinguish caller-controlled values from server-owned values.
 | `realNetworkAccuracy` | Mean of accuracy, precision, recall, and F1, on 0–1 scale. |
 | `networkAccuracy`, `networkPrecision`, `networkRecall`, `networkF1Score` | Metrics on the evaluation data, each on 0–1 scale. They exist only when training reached `maxNetworkError` and the evaluation phase ran. |
 | `trainingError` | Legacy `1 - recall`, scored on the **training data**, at the epoch where training stopped. This is the value compared with `maxNetworkError`. It is stored with the model and never recomputed: re-evaluating a model on another year updates the evaluation metrics but leaves `trainingError` unchanged. |
-| `networkThreshold`, `networkPerformanceThreshold` | Legacy aliases/related threshold fields; define one internal threshold and document alias precedence. |
-| `networkStructureAlgorithm`, `numberOfHiddenLayers` | `networkStructureAlgorithm` is required (`HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, `USER_DEFINED_RAND`; no default). `numberOfHiddenLayers` is required and `>= 3` for `HOUR_GLASS` and `TAPERED_TREE`, ignored for the `USER_DEFINED` algorithms. Violations return `400`. |
+| `networkPerformanceThreshold` | Request threshold, percent in `[0, 100]`, default `51`. Response reports also emit legacy `networkThreshold` with the same resolved value. |
+| `networkStructureAlgorithm`, `numberOfHiddenLayers` | `networkStructureAlgorithm` is required (`HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, `USER_DEFINED_RAND`; no default). `numberOfHiddenLayers` defaults to `11` when omitted and is `>= 3` for `HOUR_GLASS` and `TAPERED_TREE`, ignored for the `USER_DEFINED` algorithms. Violations return `400`. |
 | `numberOfBatchIterations`, `batchTrainingRunId` | Batch size and correlation ID. |
 | `confusionMatrixCsv` | Stable confusion-matrix CSV (header `Actual\Predicted,<classes>`, one row per actual class) scored on the **evaluation data**. |
 | `trainingAccuracy`, `trainingPrecision`, `trainingRecall`, `trainingF1Score`, `realTrainingAccuracy`, `trainingConfusionMatrixCsv` | The same metrics and confusion matrix scored on the **training data** at the epoch where training stopped (`trainingError = 1 - trainingRecall`). |
@@ -134,12 +134,9 @@ Additional legacy DTO fields and constraints:
 
 - `realNetworkAccuracy` is derived from the four metric fields; never accept a
   contradictory client value as authoritative.
-- The source descriptor maps both `networkThreshold` and
-  `networkPerformanceThreshold` in conversion code. The replacement MUST
-  use `networkPerformanceThreshold` when present, otherwise fall back to
-  `networkThreshold`, otherwise use the validated configuration default.
-  When both are present but differ, the canonical field wins; responses emit
-  the same resolved value in both fields.
+- The request accepts only `networkPerformanceThreshold`. When it is absent,
+  the validated configuration default is used. Responses emit the resolved
+  value in both `networkPerformanceThreshold` and legacy `networkThreshold`.
 - `whenTrained` is a local-time string without an offset in the legacy format.
   New persistence MUST use UTC/offset-aware time; compatibility formatting
   must not change the stored instant.
@@ -188,7 +185,8 @@ The replacement may add event types but MUST preserve the listed names in a
 compatibility API.
 
 At batch completion, the server logs a summary and emits
-`TRAIN_NETWORK_BATCH_END`. Its `additionalContext` contains `persisted`,
+`TRAIN_NETWORK_BATCH_END` to the log only. This event is not written to the
+event store (§2.3). Its `additionalContext` contains `persisted`,
 `completedBelowThreshold`, `failed`, `cancelled`, `requestedIterations`,
 `startedIterations`, `notStarted`, `trained`, `trainingTargetNotMet`,
 `evaluationBelowThreshold`, `totalTrainingElapsedMillis`,
@@ -259,7 +257,9 @@ At minimum, map:
 - newly created durable resource/event → `201` where the corresponding route
   creates it.
 
-Response bodies MUST have a stable machine-readable error code/message. Log
+Response bodies MUST have a stable machine-readable `code` and `message`, a
+`correlationId`, and a `details` array. `details` is empty when no
+field-level problem applies. Log
 internal exceptions with correlation IDs. Do not include secrets, raw
 credentials, stack traces, or large model bytes in client error messages.
 
@@ -277,6 +277,77 @@ Unknown JSON request properties MUST be ignored, not rejected, so callers can
 "comment out" a parameter by renaming it (for example
 `"networkLayout-ignored"`); an ignored property is never an error and never
 changes behavior.
+
+### 1.8 Process status, networks metadata, port binding, and CORS
+
+Each SportsNet process binds one port (§3.3) and reports its activity through
+the routes below.
+
+| Method and path | Request | Successful response | Required semantics |
+|---|---|---|---|
+| `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. |
+| `GET /{sport}/networks/metadata` | None | `200`, object with `fields` array | Return one object with a `fields` list. Declare before `/{sport}/networks/{networkId}`. |
+
+Status object fields (camelCase; times in epoch milliseconds):
+
+- `port`: the bound port.
+- `runs`: a list of run objects, in start order. The list is empty when no run
+  has started.
+
+Run object fields:
+
+- `state`: `RUNNING` while the run is active, otherwise `IDLE`.
+- `runType`: `SINGLE_TRAINING`, `BATCH_TRAINING`, `SIMULATION`, or `null`.
+- `sport`, `correlationId`, `startedAtMillis`, and `endedAtMillis`
+  (`null` while running).
+- `activity`: the current phase name.
+- `progress`: `{"current", "total", "percent"}`, or `null` when the total is
+  unknown. `percent` is `current × 100 ÷ total`, rounded to two decimal places.
+- `outcome`: `COMPLETED`, `FAILED`, or `null` while running.
+
+Status rules:
+
+- Status is held in memory for the life of the process. It is not written to
+  disk.
+- A run stays in `runs` after it ends, until the process exits.
+- Each run is identified by its `correlationId`. Concurrent runs each keep their
+  own activity, progress, and outcome.
+- A process with no run returns `port` set and `runs` as an empty list.
+- The sport is set when a run starts, from the request.
+- Run start, each activity change, and run end are reported by the code. Status
+  MUST NOT be derived from logs or management events.
+- A cancelled batch run reports `FAILED`.
+
+Phases by run type:
+
+| Run type | Phases |
+|---|---|
+| `SINGLE_TRAINING` | `training`, `evaluating`, `results`. Progress is `null`. |
+| `BATCH_TRAINING` | `training` for each iteration, with progress `iteration` of `iterations`; then `summarizing`. |
+| `SIMULATION` | `filtering` (progress `null`); `scoring` with progress `network` of `total networks`; then `ranking`. |
+
+Metadata rules:
+
+- Each entry in `fields` has `name` (the snake_case Python field name), `alias`
+  (the camelCase JSON key), `type`, `required`, and `default`.
+- The list is generated from the request DTOs, not maintained by hand. It
+  includes the batch request fields (training fields included) and the
+  simulation request fields.
+
+Port binding:
+
+- At startup, bind the first free TCP port from `sportsnet.port.start` to
+  `sportsnet.port.end`, inclusive. Log the bound port.
+- If no port is free, stop startup with a clear error.
+
+CORS:
+
+- Allowed origins come from the list `sportsnet.cors.allowed-origins`. The
+  default is `http://localhost:3000`.
+- Allowed methods are `GET`, `POST`, and `OPTIONS`. The allowed request header is
+  `Content-Type`.
+- A request from an origin not in the list receives no
+  `Access-Control-Allow-Origin` header.
 
 ## 2. Internal repositories (no resource REST API)
 
@@ -370,16 +441,12 @@ strategy.
 
 The source management cache is bounded at 100,000 events and has no active
 expiration policy configured; indexes are maintained separately in memory.
-The replacement MUST persist event history across restarts, using a
-transactional event repository indexed by `eventId`, `correlationId`, `sport`,
-type, and time. The storage engine is implementation-specific. Apply a
-configurable retention limit/age only if it is explicit in deployment
-configuration and reported operationally; do not silently lose events on
-restart.
+New management events MUST NOT be written to the event store. Events persisted
+by earlier runs remain in the store and stay readable through the routes in
+§1.6. The storage engine is implementation-specific.
 
 Never use an unbounded in-memory event list in a long-lived application.
-Event insertion and search MUST be atomic from callers'
-perspective. Concurrent creates/searches MUST be safe. Preserve insertion
+Event search MUST present a consistent view to concurrent readers. Preserve
 ordering by timestamp plus a stable ID tie-breaker.
 
 ## 3. Operational requirements
@@ -393,7 +460,10 @@ in-process resource repositories and the durable management-event store.
 Use environment variables, a validated configuration file, or both. Required
 operational settings include:
 
-- bind address/port and allowed request/body sizes;
+- bind address, port range (`sportsnet.port.start`, default 8287;
+  `sportsnet.port.end`, default 8400), CORS allowed origins
+  (`sportsnet.cors.allowed-origins`, default `http://localhost:3000`), and
+  allowed request/body sizes;
 - resource read root, model artifact root, index location, and event-store
   location;
 - active sport and explicit enabled tournament plugin registry;
@@ -447,6 +517,9 @@ objects does not guarantee an immediate reduction in resident memory.
 
 ### 3.3 Health, startup, and shutdown
 
+Startup MUST bind the first free port in the configured range, inclusive, and
+log the bound port. If no port is free, startup MUST fail visibly.
+
 Startup MUST fail visibly if required configuration is invalid, an enabled
 plugin references missing required data, or model/event storage is unusable.
 Large datasets may load lazily, but readiness MUST not claim availability
@@ -498,17 +571,16 @@ applications:
    Record the internal outcome distinctly from failure. A persisted descriptor
    is returned only for a model persisted after meeting both conditions; no
    model is retained otherwise.
-4. Management events persist across process restarts. Apply no age-based
-   expiration by default; any configured capacity/retention policy must emit
-   observable eviction information.
+4. New management events are not written to the event store. Events persisted by
+   earlier runs remain readable and are not expired by default.
 5. Only the 2024 ranking plugin is enabled by default. Other plugin classes
    remain inactive unless explicitly enabled with data and fixtures.
 6. Preserve smoothing off by default, legacy smoothing multiplicities when
    enabled, ranking CSV header/precision, and bracket formatting/tie policy
    documented in the domain specification. Ranking ties sort by canonical
    team name ascending. Model prediction ties select the lowest class index.
-7. Management events are owned by the unified app and durable event
-   repository; no separate management service is required.
+7. Management events are owned by the unified app; no separate management
+   service is required.
 
 The route/schema snapshots, artifact manifests, and test fixtures MUST encode
 these contracts.

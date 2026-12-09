@@ -42,7 +42,7 @@ class _Training:
 
 
 class _Batch:
-    def submit(self, request, *, number_of_iterations: int):
+    def submit(self, request, *, number_of_iterations: int, request_body=None):
         return {
             "batchTrainingRunId": "batch-1",
             "numberOfBatchIterations": number_of_iterations,
@@ -208,12 +208,12 @@ def test_management_event_create_read_search_and_stats_routes(tmp_path: Path) ->
         assert created.status_code == 201
         event = created.json()
         event_id = event["eventId"]
-        assert client.get("/management/events").json()[0]["eventId"] == event_id
-        assert client.get(f"/management/events/{event_id}").json() == event
+        assert client.get(f"/management/events/{event_id}").status_code == 404
+        assert client.get("/management/events").json() == []
         search = client.get("/management/searchEvents?sport=NCAABB")
-        assert [item["eventId"] for item in search.json()] == [event_id]
+        assert search.json() == []
         stats = client.get("/management/stats?sport=NCAABB")
-        assert stats.json()[0]["numberOfEvents"] == 1
+        assert stats.json() == []
 
 
 def test_network_summary_route_is_not_parsed_as_a_network_id(tmp_path: Path) -> None:

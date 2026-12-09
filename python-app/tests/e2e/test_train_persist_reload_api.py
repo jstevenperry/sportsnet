@@ -122,7 +122,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
     )
     assert predictions.shape == (1, 2)
     assert restarted_models.get_network(model_id, "synthetic") is not None
-    assert len(restarted_management.list_all()) >= 2
+    assert len(restarted_management.list_all()) == 0
     restarted_evaluation = EvaluationService(
         registry=registry,
         data=data,

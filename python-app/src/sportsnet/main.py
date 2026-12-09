@@ -9,6 +9,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -29,10 +30,12 @@ from sportsnet.application.tournament import TournamentPlugin, TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
 from sportsnet.domain.errors import RepositoryError
+from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import process_status
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +120,12 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     app = FastAPI(title="Sportsnet Python", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_allowed_origins,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
+    app.add_middleware(
         RequestSizeLimitMiddleware,
         max_request_body_bytes=settings.max_request_body_bytes,
     )
@@ -125,6 +134,11 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_mlb_router("mlb", dependencies, settings))
     app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_management_router(dependencies))
+
+    @app.get("/status")
+    def status() -> dict[str, object]:
+        service = dependencies.status or process_status()
+        return service.snapshot().to_dict()
 
     @app.get("/health/live")
     def liveness() -> dict[str, str]:
@@ -152,6 +166,7 @@ def create_application() -> FastAPI:
     settings = AppSettings()
     registry = SportRegistry((NCAABB, MLB, NFL))
     backend = KerasBackend()
+    status = process_status()
     models = FilesystemModelRepository(settings.model_root, backend)
     if settings.event_database is None:
         raise ValueError("event database path is required")
@@ -164,6 +179,7 @@ def create_application() -> FastAPI:
         backend=backend,
         models=models,
         management=management,
+        status=status,
     )
     batch = BatchService(
         training=training,
@@ -171,6 +187,7 @@ def create_application() -> FastAPI:
         max_workers=settings.batch_workers,
         queue_capacity=settings.batch_queue_capacity,
         max_iterations=settings.max_batch_iterations,
+        status=status,
     )
     tournaments = TournamentService(
         registry=registry,
@@ -178,6 +195,7 @@ def create_application() -> FastAPI:
         models=models,
         backend=backend,
         management=management,
+        status=status,
         plugins=(
             TournamentPlugin("NCAABB", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
             TournamentPlugin("NCAABB", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
@@ -217,6 +235,7 @@ def create_application() -> FastAPI:
         tournaments=tournaments,
         evaluation=evaluation,
         available_training_years=provider.available_training_years,
+        status=status,
     )
     return create_app(settings, dependencies)
 
@@ -250,13 +269,22 @@ def _configure_access_logging(level: str) -> None:
 
 
 def run() -> None:
-    uvicorn.run(
+    settings = AppSettings()
+    try:
+        sock = bind_first_free_port(
+            settings.bind_host, settings.port_start, settings.port_end
+        )
+    except NoFreePortError as error:
+        raise SystemExit(f"startup failed: {error}") from error
+    bound_port = sock.getsockname()[1]
+    process_status().bind_port(bound_port)
+    logger.info("sportsnet listening on %s:%d", settings.bind_host, bound_port)
+    config = uvicorn.Config(
         "sportsnet.main:create_application",
-        host=AppSettings().bind_host,
-        port=AppSettings().port,
         factory=True,
         workers=1,
     )
+    uvicorn.Server(config).run(sockets=[sock])
 
 
 def _verify_writable_directory(path: Path) -> None:
