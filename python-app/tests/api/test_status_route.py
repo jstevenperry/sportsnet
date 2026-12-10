@@ -96,3 +96,38 @@ def test_status_keeps_finished_runs_with_outcome(tmp_path: Path) -> None:
     assert run["sport"] == "mlb"
     assert run["endedAtMillis"] is not None
     assert run["outcome"] == "FAILED"
+
+
+def test_shutdown_is_refused_while_a_run_is_active(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import os
+
+    signalled: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: signalled.append((pid, sig)))
+    status = StatusService()
+    status.start_run(RunType.SINGLE_TRAINING, "mlb", "run-1")
+
+    response = _client(tmp_path, status).post("/status/shutdown")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "conflict"
+    assert signalled == []
+
+
+def test_shutdown_signals_process_when_all_runs_are_idle(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import os
+    import signal
+
+    signalled: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: signalled.append((pid, sig)))
+    status = StatusService()
+    status.start_run(RunType.SINGLE_TRAINING, "mlb", "run-1")
+    status.end_run("run-1", Outcome.COMPLETED)
+
+    response = _client(tmp_path, status).post("/status/shutdown")
+
+    assert response.status_code == 202
+    assert signalled == [(os.getpid(), signal.SIGINT)]

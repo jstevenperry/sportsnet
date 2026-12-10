@@ -177,6 +177,10 @@ class StatusService:
                 runs=tuple(record.freeze() for record in self._runs.values()),
             )
 
+    def has_active_runs(self) -> bool:
+        with self._lock:
+            return any(run.ended_at_millis is None for run in self._runs.values())
+
 
 _process_status_lock = threading.Lock()
 _process_status: StatusService | None = None

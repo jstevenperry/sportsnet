@@ -6,11 +6,13 @@ import { RunForm } from "@/components/RunForm";
 import { RunTable } from "@/components/RunTable";
 import { config } from "@/lib/config";
 import { scanPorts, startPolling } from "@/lib/scanner";
+import { requestShutdown } from "@/lib/shutdown-client";
 import type { Responder } from "@/lib/types";
 
 export default function Home() {
   const [responders, setResponders] = useState<Responder[]>([]);
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
+  const [shutdownMessage, setShutdownMessage] = useState<string | null>(null);
 
   useEffect(
     () =>
@@ -33,6 +35,11 @@ export default function Home() {
     selected?.kind === "sportsnet" &&
     selected.status.runs.some((run) => run.state === "RUNNING");
 
+  async function handleShutdown(port: number) {
+    const result = await requestShutdown(config.baseUrl, port);
+    setShutdownMessage(result.ok ? "Shutting down..." : result.message);
+  }
+
   return (
     <main>
       <h1>SportsNet Control</h1>
@@ -42,7 +49,10 @@ export default function Home() {
           <ProcessList
             responders={responders}
             selectedPort={selectedPort}
-            onSelect={setSelectedPort}
+            onSelect={(port) => {
+              setSelectedPort(port);
+              setShutdownMessage(null);
+            }}
           />
         </aside>
 
@@ -62,7 +72,16 @@ export default function Home() {
                   baseUrl={config.baseUrl}
                   port={selected.port}
                 />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleShutdown(selected.port)}
+                >
+                  Shut down process
+                </button>
+                {shutdownMessage && <p>{shutdownMessage}</p>}
               </section>
+
               {busy ? (
                 <p>This process is busy. Wait for the run to finish before starting another.</p>
               ) : (

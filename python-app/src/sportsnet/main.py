@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+import os
+import signal
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -29,7 +31,7 @@ from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentPlugin, TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
-from sportsnet.domain.errors import RepositoryError
+from sportsnet.domain.errors import ConflictError, RepositoryError
 from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
@@ -139,6 +141,15 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     def status() -> dict[str, object]:
         service = dependencies.status or process_status()
         return service.snapshot().to_dict()
+
+    @app.post("/status/shutdown", status_code=202)
+    def shutdown(background: BackgroundTasks) -> dict[str, str]:
+        service = dependencies.status or process_status()
+        if service.has_active_runs():
+            raise ConflictError("cannot shut down while runs are active")
+        # Send SIGINT after the response is sent, so Uvicorn stops as it does on Ctrl+C.
+        background.add_task(os.kill, os.getpid(), signal.SIGINT)
+        return {"status": "shutting down"}
 
     @app.get("/health/live")
     def liveness() -> dict[str, str]:
@@ -278,6 +289,8 @@ def run() -> None:
         raise SystemExit(f"startup failed: {error}") from error
     bound_port = sock.getsockname()[1]
     process_status().bind_port(bound_port)
+    # basicConfig normally runs later, in create_application; configure it first.
+    logging.basicConfig(level=logging.INFO)
     logger.info("sportsnet listening on %s:%d", settings.bind_host, bound_port)
     config = uvicorn.Config(
         "sportsnet.main:create_application",

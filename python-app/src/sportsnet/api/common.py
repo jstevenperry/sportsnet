@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from sportsnet.domain.errors import (
+    ConflictError,
     NotFoundError,
     RepositoryError,
     SportsnetError,
@@ -61,6 +62,8 @@ def install_error_handlers(app: FastAPI) -> None:
             _log_bad_request(request, str(error))
         elif isinstance(error, NotFoundError):
             status = 404
+        elif isinstance(error, ConflictError):
+            status = 409
         elif isinstance(error, RepositoryError):
             status = 500
         else:
