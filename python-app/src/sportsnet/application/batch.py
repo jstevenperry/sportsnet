@@ -170,8 +170,16 @@ class BatchService:
                     )
                     break
                 started += 1
+                eta_seconds = _estimated_remaining_seconds(
+                    completed=iteration - 1,
+                    remaining=iterations - iteration + 1,
+                    total_seconds=total_iteration_seconds,
+                )
                 self.status.set_activity(
-                    run_id, "training", Progress(iteration, iterations)
+                    run_id,
+                    "training",
+                    Progress(iteration, iterations),
+                    estimated_remaining_seconds=eta_seconds,
                 )
                 iteration_started = time.monotonic()
                 seed = (
@@ -502,14 +510,24 @@ def _format_duration(seconds: float) -> str:
 ETA_MIN_COMPLETED_ITERATIONS = 10
 
 
-def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+def _estimated_remaining_seconds(
+    *, completed: int, remaining: int, total_seconds: float
+) -> float | None:
     if completed <= ETA_MIN_COMPLETED_ITERATIONS:
+        return None
+    return (total_seconds / completed) * remaining
+
+
+def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+    seconds = _estimated_remaining_seconds(
+        completed=completed, remaining=remaining, total_seconds=total_seconds
+    )
+    if seconds is None:
         return (
             "not enough data "
             f"(ETA starts after {ETA_MIN_COMPLETED_ITERATIONS} iterations)"
         )
-    average_seconds = total_seconds / completed
-    return _format_duration(average_seconds * remaining)
+    return _format_duration(seconds)
 
 
 def _format_accuracy(value: float | None) -> str:

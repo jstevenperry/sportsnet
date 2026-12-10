@@ -853,9 +853,16 @@ class _RecordingStatus(StatusService):
         self.calls.append(("start", run_type))
         super().start_run(run_type, sport, correlation_id, request_body=request_body)
 
-    def set_activity(self, correlation_id, activity, progress=None):
+    def set_activity(
+        self, correlation_id, activity, progress=None, estimated_remaining_seconds=None
+    ):
         self.calls.append(("activity", activity, progress))
-        super().set_activity(correlation_id, activity, progress)
+        super().set_activity(
+            correlation_id,
+            activity,
+            progress,
+            estimated_remaining_seconds=estimated_remaining_seconds,
+        )
 
     def end_run(self, correlation_id, outcome):
         self.calls.append(("end", outcome))

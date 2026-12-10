@@ -48,6 +48,7 @@ class RunSnapshot:
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
     result: str | None = None
+    estimated_remaining_seconds: float | None = None
 
     @property
     def state(self) -> str:
@@ -76,6 +77,7 @@ class RunSnapshot:
                 dict(self.request_body) if self.request_body is not None else None
             ),
             "result": self.result,
+            "estimatedRemainingSeconds": self.estimated_remaining_seconds,
         }
 
 
@@ -108,6 +110,7 @@ class _RunRecord:
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
     result: str | None = None
+    estimated_remaining_seconds: float | None = None
 
     def freeze(self) -> RunSnapshot:
         return RunSnapshot(
@@ -122,6 +125,7 @@ class _RunRecord:
             saved_networks=self.saved_networks,
             request_body=self.request_body,
             result=self.result,
+            estimated_remaining_seconds=self.estimated_remaining_seconds,
         )
 
 
@@ -176,12 +180,17 @@ class StatusService:
             del self._runs[correlation_id]
 
     def set_activity(
-        self, correlation_id: str, activity: str, progress: Progress | None = None
+        self,
+        correlation_id: str,
+        activity: str,
+        progress: Progress | None = None,
+        estimated_remaining_seconds: float | None = None,
     ) -> None:
         with self._lock:
             run = self._runs[correlation_id]
             run.activity = activity
             run.progress = progress
+            run.estimated_remaining_seconds = estimated_remaining_seconds
 
     def end_run(self, correlation_id: str, outcome: Outcome) -> None:
         with self._lock:

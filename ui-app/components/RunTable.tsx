@@ -11,6 +11,14 @@ interface RunTableProps {
   fetchImpl?: FetchLike;
 }
 
+function formatDuration(totalSeconds: number): string {
+  const total = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
   if (runs.length === 0) {
     return <p>No runs on this process.</p>;
@@ -63,6 +71,16 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 </>
               ) : (
                 "Unknown total"
+              )}
+              {run.runType === "BATCH_TRAINING" && run.state === "RUNNING" && (
+                <>
+                  {" "}
+                  (
+                  {typeof run.estimatedRemainingSeconds !== "number"
+                    ? "Calculating…"
+                    : `${formatDuration(run.estimatedRemainingSeconds)} remaining`}
+                  )
+                </>
               )}
             </dd>
           </div>

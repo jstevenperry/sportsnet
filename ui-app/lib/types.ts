@@ -23,6 +23,7 @@ export interface RunStatus {
   savedNetworks: number | null;
   requestBody: Record<string, unknown> | null;
   result: string | null;
+  estimatedRemainingSeconds: number | null;
 }
 
 export interface StatusResponse {

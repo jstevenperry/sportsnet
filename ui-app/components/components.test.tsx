@@ -18,6 +18,7 @@ const run = (overrides: Partial<RunStatus> = {}): RunStatus => ({
   savedNetworks: null,
   requestBody: null,
   result: null,
+  estimatedRemainingSeconds: null,
   ...overrides,
 });
 
@@ -89,6 +90,35 @@ describe("RunTable", () => {
 
     expect(screen.getByText("Unknown total")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows estimated time remaining next to progress for a running batch and keeps the correlation ID", () => {
+    render(
+      <RunTable
+        runs={[
+          run({
+            runType: "BATCH_TRAINING",
+            correlationId: "batch-uuid",
+            progress: { current: 3, total: 10, percent: 30 },
+            estimatedRemainingSeconds: 3725.4,
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/01:02:05 remaining/)).toBeTruthy();
+    expect(screen.getByText("batch-uuid")).toBeTruthy();
+    expect(screen.queryByText("Est. time to completion")).toBeNull();
+  });
+
+  it("shows Calculating next to progress while a batch has too little data for an estimate", () => {
+    render(
+      <RunTable
+        runs={[run({ runType: "BATCH_TRAINING", estimatedRemainingSeconds: null })]}
+      />,
+    );
+
+    expect(screen.getByText(/Calculating…/)).toBeTruthy();
   });
 
   it("keeps finished runs in the list", () => {

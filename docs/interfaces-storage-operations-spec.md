@@ -285,7 +285,7 @@ the routes below.
 
 | Method and path | Request | Successful response | Required semantics |
 |---|---|---|---|
-| `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. Simulation runs include their ranking text in `result`. |
+| `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. Simulation runs include their ranking text in `result`. Batch training runs include `estimatedRemainingSeconds` (null until 10 iterations complete). |
 | `DELETE /status/runs/{correlationId}` | None | `204` | Remove a finished run and its `result` from memory. Return `409` while the run is active and `404` if no run has that correlation ID. |
 | `GET /{sport}/networks/metadata` | None | `200`, object with `fields` array | Return one object with a `fields` list. Declare before `/{sport}/networks/{networkId}`. |
 

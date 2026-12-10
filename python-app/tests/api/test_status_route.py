@@ -24,6 +24,7 @@ RUN_KEYS = {
     "savedNetworks",
     "requestBody",
     "result",
+    "estimatedRemainingSeconds",
 }
 
 
@@ -65,7 +66,7 @@ def test_status_during_run_reports_run_fields(tmp_path: Path) -> None:
     status = StatusService()
     status.bind_port(8287)
     status.start_run(RunType.BATCH_TRAINING, "nfl", "corr-1")
-    status.set_activity("corr-1", "training", Progress(2, 5))
+    status.set_activity("corr-1", "training", Progress(2, 5), 123.5)
 
     body = _client(tmp_path, status).get("/status").json()
 
@@ -73,6 +74,7 @@ def test_status_during_run_reports_run_fields(tmp_path: Path) -> None:
     assert len(body["runs"]) == 1
     run = body["runs"][0]
     assert set(run) == RUN_KEYS
+    assert run["estimatedRemainingSeconds"] == 123.5
     assert run["state"] == "RUNNING"
     assert run["runType"] == "BATCH_TRAINING"
     assert run["sport"] == "nfl"
