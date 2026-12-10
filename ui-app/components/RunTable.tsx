@@ -1,0 +1,299 @@
+import { useState } from "react";
+import { RankingTable } from "@/components/RankingTable";
+import { cancelRun } from "@/lib/cancel-client";
+import { dismissRun } from "@/lib/dismiss-client";
+import { startRun, type RunResult } from "@/lib/run-client";
+import type { FetchLike, RunStatus } from "@/lib/types";
+
+interface RunTableProps {
+  runs: RunStatus[];
+  baseUrl?: string;
+  port?: number;
+  fetchImpl?: FetchLike;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const total = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
+  if (runs.length === 0) {
+    return <p>No runs on this process.</p>;
+  }
+  const busy = runs.some((run) => run.state === "RUNNING");
+  return (
+    <div className="run-list">
+      {runs.map((run, index) => (
+        <div key={`${run.correlationId ?? "run"}-${index}`} className="run-block">
+        <dl className="run">
+          <div>
+            <dt>Run type</dt>
+            <dd>{run.runType ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>State</dt>
+            <dd>
+              <span className={`badge badge-${run.state.toLowerCase()}`}>
+                {run.state}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>Sport</dt>
+            <dd>{run.sport ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Correlation ID</dt>
+            <dd className="id-cell">{run.correlationId ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Activity</dt>
+            <dd>{run.activity ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Progress</dt>
+            <dd>
+              {run.progress ? (
+                <>
+                  <progress
+                    value={run.progress.percent}
+                    max={100}
+                    role="progressbar"
+                    aria-valuenow={run.progress.percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="Run progress"
+                  />{" "}
+                  {run.progress.current} / {run.progress.total}
+                </>
+              ) : (
+                "N/A"
+              )}
+              {(run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION") &&
+                run.state === "RUNNING" && (
+                <>
+                  {" "}
+                  (
+                  {typeof run.estimatedRemainingSeconds !== "number"
+                    ? "Calculating…"
+                    : `${formatDuration(run.estimatedRemainingSeconds)} remaining`}
+                  )
+                </>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Outcome</dt>
+            <dd>
+              {run.outcome ? (
+                <span className={`badge badge-${run.outcome.toLowerCase()}`}>
+                  {run.outcome}
+                </span>
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
+          {run.savedNetworks !== null && (
+            <div>
+              <dt>Saved networks</dt>
+              <dd>{run.savedNetworks}</dd>
+            </div>
+          )}
+          {run.runType === "BATCH_TRAINING" &&
+            run.requestBody !== null &&
+            run.sport !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+              <RunAgainButton
+                baseUrl={baseUrl}
+                port={port}
+                sport={run.sport}
+                body={run.requestBody}
+                disabled={busy}
+                fetchImpl={fetchImpl}
+              />
+            )}
+        </dl>
+          {run.state !== "RUNNING" &&
+            run.correlationId !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+              <DismissButton
+                baseUrl={baseUrl}
+                port={port}
+                correlationId={run.correlationId}
+                fetchImpl={fetchImpl}
+              />
+            )}
+          {run.correlationId !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+              <CancelButton
+                baseUrl={baseUrl}
+                port={port}
+                correlationId={run.correlationId}
+                enabled={run.state === "RUNNING" && run.runType === "BATCH_TRAINING"}
+                fetchImpl={fetchImpl}
+              />
+            )}
+          {run.runType === "SIMULATION" &&
+            run.state !== "RUNNING" &&
+            run.result &&
+            run.outcome === "COMPLETED" && <RankingTable text={run.result} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface DismissButtonProps {
+  baseUrl: string;
+  port: number;
+  correlationId: string;
+  fetchImpl?: FetchLike;
+}
+
+function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButtonProps) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onClick() {
+    setPending(true);
+    const outcome = await dismissRun(baseUrl, port, correlationId, fetchImpl);
+    setMessage(outcome.ok ? null : outcome.message);
+    setPending(false);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="dismiss-icon"
+        onClick={onClick}
+        disabled={pending}
+        title="Dismiss this run"
+        aria-label="Dismiss this run"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />
+        </svg>
+      </button>
+      {message && <p role="alert">{message}</p>}
+    </>
+  );
+}
+
+
+interface CancelButtonProps {
+  baseUrl: string;
+  port: number;
+  correlationId: string;
+  enabled: boolean;
+  fetchImpl?: FetchLike;
+}
+
+function CancelButton({
+  baseUrl,
+  port,
+  correlationId,
+  enabled,
+  fetchImpl,
+}: CancelButtonProps) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onClick() {
+    setPending(true);
+    const outcome = await cancelRun(baseUrl, port, correlationId, fetchImpl);
+    setMessage(outcome.ok ? null : outcome.message);
+    setPending(false);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="cancel-icon"
+        onClick={onClick}
+        disabled={!enabled || pending}
+        title="Cancel current run"
+        aria-label="Cancel current run"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="6" y="6" width="12" height="12" rx="1" />
+        </svg>
+      </button>
+      {message && <p role="alert">{message}</p>}
+    </>
+  );
+}
+
+interface RunAgainButtonProps {
+  baseUrl: string;
+  port: number;
+  sport: string;
+  body: Record<string, unknown>;
+  disabled: boolean;
+  fetchImpl?: FetchLike;
+}
+
+function RunAgainButton({
+  baseUrl,
+  port,
+  sport,
+  body,
+  disabled,
+  fetchImpl,
+}: RunAgainButtonProps) {
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onClick() {
+    setPending(true);
+    const outcome = await startRun({
+      baseUrl,
+      port,
+      sport,
+      runType: "BATCH_TRAINING",
+      body,
+      fetchImpl,
+    });
+    setResult(outcome);
+    setPending(false);
+  }
+
+  return (
+    <div className="run-again">
+      <button type="button" onClick={onClick} disabled={disabled || pending}>
+        Run again
+      </button>
+      {result?.ok && <p>Batch started (HTTP {result.status}).</p>}
+      {result && !result.ok && <p role="alert">{result.message}</p>}
+    </div>
+  );
+}

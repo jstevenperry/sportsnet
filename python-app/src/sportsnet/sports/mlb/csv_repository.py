@@ -109,6 +109,7 @@ _FIELD_COLUMNS = (
 _ALIASES = {
     "Cleveland Indians": "Cleveland Guardians",
     "Los Angeles Angels of Anaheim": "Los Angeles Angels",
+    "Athletics": "Oakland Athletics",
 }
 
 

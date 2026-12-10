@@ -9,13 +9,14 @@ import pytest
 
 from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 
 class _Data:
@@ -56,7 +57,7 @@ class _Backend:
         return np.asarray([[1, 0, 0], [0, 0, 1]], dtype=float)
 
 
-def _service(tmp_path: Path):
+def _service(tmp_path: Path, *, status: StatusService | None = None):
     schema = SportSchema(
         sport_id="synthetic",
         display_name="Synthetic",
@@ -73,11 +74,34 @@ def _service(tmp_path: Path):
         data=data,
         models=models,
         backend=_Backend(),
-        management=ManagementService(SQLiteEventStore(tmp_path / "events.sqlite")),
-        plugins=(TournamentPlugin("synthetic", 2024, "2024 Ranking", "TEAM_RANKING"),),
+        management=_RecordingManagement(tmp_path / "events.sqlite"),
+        available_tournament_years=lambda sport: (2024,),
         distance_factor=0,
+        status=status,
     )
     return service, data, models
+
+
+class _RecordingManagement(ManagementService):
+    """Keeps created events in memory so tests can read them back."""
+
+    def __init__(self, database: Path) -> None:
+        super().__init__(SQLiteEventStore(database))
+        self.created: list = []
+
+    def create(self, **kwargs):
+        event = super().create(**kwargs)
+        self.created.append(event)
+        return event
+
+    def search(self, *, correlation_id=None, sport=None, event_types=(), **kwargs):
+        return tuple(
+            event
+            for event in self.created
+            if (correlation_id is None or event.correlation_id == correlation_id)
+            and (sport is None or event.sport == sport)
+            and (not event_types or event.management_event_type in event_types)
+        )
 
 
 def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -> None:
@@ -115,9 +139,7 @@ def test_tournament_collects_cyclic_models_between_scores(
     was_enabled = gc.isenabled()
     gc.disable()
     try:
-        service.run(
-            "synthetic", {"networkIds": ["a", "b"], "tournamentYear": 2024}
-        )
+        service.run("synthetic", {"networkIds": ["a", "b"], "tournamentYear": 2024})
         assert len(references) == 2
         assert all(reference() is None for reference in references)
     finally:
@@ -146,11 +168,11 @@ def test_tournament_collects_after_skipped_or_failed_model(
     assert collections == [1]
 
 
-def test_tournament_rejects_missing_plugin_before_model_inference(
+def test_tournament_rejects_year_without_season_data_before_model_inference(
     tmp_path: Path,
 ) -> None:
     service, _, models = _service(tmp_path)
-    with pytest.raises(ValidationError, match="plugin"):
+    with pytest.raises(ValidationError, match="no tournament season data"):
         service.run("synthetic", {"networkIds": ["model-a"], "tournamentYear": 2020})
     assert models.calls == 0
 
@@ -337,10 +359,9 @@ def test_nfl_comparison_logs_only_networks_actually_used(
     service, data, models = _service(tmp_path)
     schema = replace(service.registry.get("synthetic"), sport_id="nfl")
     service.registry = SportRegistry((schema,))
-    service.plugins = (TournamentPlugin("nfl", 2024, "2024", "TEAM_RANKING"),)
+    service.available_tournament_years = lambda sport: (2024,)
     service.nfl_playoff_results = lambda year: tuple(
-        PlayoffGame(round_name, "Alpha", "Beta, Club", 3, 1)
-        for round_name in ROUNDS
+        PlayoffGame(round_name, "Alpha", "Beta, Club", 3, 1) for round_name in ROUNDS
     )
     monkeypatch.setattr(
         data,
@@ -371,3 +392,59 @@ def test_nfl_comparison_logs_only_networks_actually_used(
         "playoff comparison:\n  Networks used: 1\n" in record.getMessage()
         for record in caplog.records
     )
+
+
+class _RecordingStatus(StatusService):
+    """Records status calls in order so tests can assert the phase sequence."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple] = []
+
+    def start_run(self, run_type, sport, correlation_id):
+        self.calls.append(("start", run_type, sport))
+        super().start_run(run_type, sport, correlation_id)
+
+    def set_activity(
+        self, correlation_id, activity, progress=None, estimated_remaining_seconds=None
+    ):
+        self.calls.append(("activity", activity, progress))
+        super().set_activity(
+            correlation_id,
+            activity,
+            progress,
+            estimated_remaining_seconds=estimated_remaining_seconds,
+        )
+
+    def end_run(self, correlation_id, outcome):
+        self.calls.append(("end", outcome))
+        super().end_run(correlation_id, outcome)
+
+
+def test_simulation_reports_filter_score_rank_phases_to_status(
+    tmp_path: Path,
+) -> None:
+    status = _RecordingStatus()
+    service, _, models = _service(tmp_path, status=status)
+    service.run(
+        "synthetic",
+        {"networkIds": ["model-a", "model-b"], "tournamentYear": 2024},
+    )
+    assert status.calls == [
+        ("start", RunType.SIMULATION, "synthetic"),
+        ("activity", "filtering", None),
+        ("activity", "scoring", Progress(1, 2)),
+        ("activity", "scoring", Progress(2, 2)),
+        ("activity", "ranking", None),
+        ("end", Outcome.COMPLETED),
+    ]
+
+
+def test_failed_simulation_reports_failed_outcome_to_status(tmp_path: Path) -> None:
+    status = _RecordingStatus()
+    service, _, models = _service(tmp_path, status=status)
+    models.years = {"a": {"trainingYears": [2024], "evaluationYears": [2021]}}
+    with pytest.raises(ValidationError):
+        service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
+    assert status.calls[0] == ("start", RunType.SIMULATION, "synthetic")
+    assert status.calls[-1] == ("end", Outcome.FAILED)

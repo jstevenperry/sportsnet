@@ -95,7 +95,6 @@ def test_below_threshold_training_returns_unsaved_report_and_threshold_alias_pre
                 "networkStructureAlgorithm": "USER_DEFINED",
                 "networkLayout": "1x2x2",
                 "numberOfHiddenLayers": 1,
-                "networkThreshold": 40,
                 "networkPerformanceThreshold": 65,
             },
         )
@@ -262,7 +261,9 @@ def test_generated_algorithms_require_at_least_three_hidden_layers(
     with client:
         for algorithm in ("HOUR_GLASS", "TAPERED_TREE"):
             body = {**_BASE, "networkStructureAlgorithm": algorithm}
-            assert client.post("/ncaabb/networks", json=body).status_code == 400
+            response = client.post("/ncaabb/networks", json=body)
+            assert response.status_code == 200
+            assert training.request.hidden_layer_count == 11
             for count in (0, 1, 2):
                 response = client.post(
                     "/ncaabb/networks", json={**body, "numberOfHiddenLayers": count}

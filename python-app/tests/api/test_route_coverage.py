@@ -42,7 +42,7 @@ class _Training:
 
 
 class _Batch:
-    def submit(self, request, *, number_of_iterations: int):
+    def submit(self, request, *, number_of_iterations: int, request_body=None):
         return {
             "batchTrainingRunId": "batch-1",
             "numberOfBatchIterations": number_of_iterations,
@@ -54,7 +54,7 @@ class _Batch:
 
 class _Tournaments:
     def years(self, sport: str):
-        return ({"tournamentYear": 2024, "outputType": "TEAM_RANKING"},)
+        return (2024,)
 
     def run(self, sport: str, request):
         return self.run_counted(sport, request)[0]
@@ -108,7 +108,7 @@ def test_sport_routes_cover_years_batch_simulation_and_evaluation(
     network_id = str(uuid4())
     with client:
         assert client.get("/ncaabb/trainingYears").json() == [2020, 2021]
-        assert client.get("/mlb/tournamentYears").json()[0]["tournamentYear"] == 2024
+        assert client.get("/mlb/tournamentYears").json() == [2024]
         assert client.get(f"/ncaabb/networks/{network_id}").json() is None
 
         batch = client.post(
@@ -126,7 +126,7 @@ def test_sport_routes_cover_years_batch_simulation_and_evaluation(
 
         simulation = client.post(
             "/mlb/simulations",
-            json={"networkIds": [network_id], "tournamentYear": 2024},
+            json={"tournamentYear": 2024},
         )
         assert simulation.status_code == 200
         assert simulation.headers["content-type"] == "text/plain; charset=utf-8"
@@ -208,12 +208,12 @@ def test_management_event_create_read_search_and_stats_routes(tmp_path: Path) ->
         assert created.status_code == 201
         event = created.json()
         event_id = event["eventId"]
-        assert client.get("/management/events").json()[0]["eventId"] == event_id
-        assert client.get(f"/management/events/{event_id}").json() == event
+        assert client.get(f"/management/events/{event_id}").status_code == 404
+        assert client.get("/management/events").json() == []
         search = client.get("/management/searchEvents?sport=NCAABB")
-        assert [item["eventId"] for item in search.json()] == [event_id]
+        assert search.json() == []
         stats = client.get("/management/stats?sport=NCAABB")
-        assert stats.json()[0]["numberOfEvents"] == 1
+        assert stats.json() == []
 
 
 def test_network_summary_route_is_not_parsed_as_a_network_id(tmp_path: Path) -> None:

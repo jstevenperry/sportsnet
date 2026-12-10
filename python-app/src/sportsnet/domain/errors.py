@@ -19,6 +19,12 @@ class NotFoundError(SportsnetError):
     code = "not_found"
 
 
+class ConflictError(SportsnetError):
+    """The request conflicts with the current process state."""
+
+    code = "conflict"
+
+
 class RepositoryError(SportsnetError):
     """A repository operation failed."""
 

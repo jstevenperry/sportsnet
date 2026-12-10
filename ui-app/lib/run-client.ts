@@ -1,0 +1,95 @@
+import type { RunType } from "@/lib/types";
+
+export type RunResult =
+  | {
+      ok: true;
+      status: number;
+      contentType: string | null;
+      text: string;
+    }
+  | {
+      ok: false;
+      status: number | null;
+      code: string | null;
+      message: string;
+      correlationId: string | null;
+      details: string[];
+    };
+
+interface StartRunInput {
+  baseUrl: string;
+  port: number;
+  sport: string;
+  runType: RunType;
+  body: Record<string, unknown>;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+}
+
+const ROUTES: Record<RunType, { path: string; expectedStatus: number }> = {
+  SINGLE_TRAINING: { path: "networks", expectedStatus: 200 },
+  BATCH_TRAINING: { path: "networks/batch", expectedStatus: 202 },
+  SIMULATION: { path: "simulations", expectedStatus: 200 },
+};
+
+export async function startRun({
+  baseUrl,
+  port,
+  sport,
+  runType,
+  body,
+  fetchImpl = fetch,
+}: StartRunInput): Promise<RunResult> {
+  const route = ROUTES[runType];
+  const url = `${baseUrl}:${port}/${sport}/${route.path}`;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: null,
+      code: null,
+      message: `Could not reach SportsNet on port ${port}.`,
+      correlationId: null,
+      details: [],
+    };
+  }
+
+  if (response.status === route.expectedStatus) {
+    return {
+      ok: true,
+      status: response.status,
+      contentType: response.headers.get("Content-Type"),
+      text: await response.text(),
+    };
+  }
+
+  return readError(response);
+}
+
+async function readError(response: Response): Promise<RunResult> {
+  const fallback = `Request failed with status ${response.status}.`;
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(await response.text());
+  } catch {
+    parsed = null;
+  }
+  const obj = (parsed ?? {}) as Record<string, unknown>;
+  return {
+    ok: false,
+    status: response.status,
+    code: typeof obj.code === "string" ? obj.code : null,
+    message: typeof obj.message === "string" ? obj.message : fallback,
+    correlationId:
+      typeof obj.correlationId === "string" ? obj.correlationId : null,
+    details: Array.isArray(obj.details)
+      ? obj.details.map((d) => String(d))
+      : [],
+  };
+}

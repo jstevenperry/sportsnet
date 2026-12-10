@@ -36,6 +36,7 @@ from sportsnet.domain.models import ModelSpec, TrainingEpochResult
 from sportsnet.domain.preprocessing import Preprocessor
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import Outcome, RunType, StatusService
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ class TrainingService:
         models: ModelRepository,
         management: ManagementService,
         id_factory: Callable[[], str] | None = None,
+        status: StatusService | None = None,
     ) -> None:
         self.registry = registry
         self.data = data
@@ -151,6 +153,7 @@ class TrainingService:
         self.models = models
         self.management = management
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
+        self.status = status if status is not None else StatusService()
         self._batch_datasets: ContextVar[
             dict[tuple[str, tuple[int, ...], bool], TrainingDataset] | None
         ] = ContextVar("batch_datasets", default=None)
@@ -203,6 +206,10 @@ class TrainingService:
             message="training started",
             additional_context={"seed": seed},
         )
+        if not batch:
+            self.status.start_run(
+                RunType.SINGLE_TRAINING, schema.sport_id, correlation_id
+            )
         try:
             outcome = self._run(
                 schema,
@@ -215,6 +222,7 @@ class TrainingService:
                 batch,
             )
         except TrainingCancelled:
+            self._end_status(batch, correlation_id, Outcome.FAILED)
             self.management.create(
                 management_event_type=ManagementEventType.TRAIN_NETWORK_END,
                 sport=schema.sport_id,
@@ -224,6 +232,7 @@ class TrainingService:
             )
             raise
         except Exception:
+            self._end_status(batch, correlation_id, Outcome.FAILED)
             try:
                 self.management.create(
                     management_event_type=ManagementEventType.EXCEPTION,
@@ -247,7 +256,16 @@ class TrainingService:
                 "stopReason": outcome.stop_reason,
             },
         )
+        self._end_status(batch, correlation_id, Outcome.COMPLETED)
         return outcome
+
+    def _end_status(self, batch: bool, correlation_id: str, outcome: Outcome) -> None:
+        if not batch:
+            self.status.end_run(correlation_id, outcome)
+
+    def _set_activity(self, batch: bool, correlation_id: str, activity: str) -> None:
+        if not batch:
+            self.status.set_activity(correlation_id, activity)
 
     def _run(
         self,
@@ -307,6 +325,7 @@ class TrainingService:
         epochs = 0
         stop_reason = "maximum_epochs_reached"
         should_save = False
+        self._set_activity(batch, correlation_id, "training")
         for epoch in range(1, request.max_epochs + 1):
             if cancellation is not None and cancellation.is_set():
                 raise TrainingCancelled("training cancelled before epoch")
@@ -368,6 +387,7 @@ class TrainingService:
                 break
         if cancellation is not None and cancellation.is_set():
             raise TrainingCancelled("training cancelled before evaluation")
+        self._set_activity(batch, correlation_id, "evaluating")
         if stop_reason == "max_network_error_reached":
             metrics = calculate_metrics(
                 eval_y,
@@ -381,6 +401,7 @@ class TrainingService:
             )
         if cancellation is not None and cancellation.is_set():
             raise TrainingCancelled("training cancelled before persistence")
+        self._set_activity(batch, correlation_id, "results")
         if not batch:
             _log_training_summary(
                 logger=logger,

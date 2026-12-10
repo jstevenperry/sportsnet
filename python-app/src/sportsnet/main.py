@@ -2,13 +2,16 @@
 
 import asyncio
 import logging
+import os
+import signal
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -25,14 +28,16 @@ from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
-from sportsnet.domain.errors import RepositoryError
+from sportsnet.domain.errors import ConflictError, RepositoryError
+from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import process_status
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +122,12 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     app = FastAPI(title="Sportsnet Python", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_allowed_origins,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
+    app.add_middleware(
         RequestSizeLimitMiddleware,
         max_request_body_bytes=settings.max_request_body_bytes,
     )
@@ -125,6 +136,31 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_mlb_router("mlb", dependencies, settings))
     app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_management_router(dependencies))
+
+    @app.get("/status")
+    def status() -> dict[str, object]:
+        service = dependencies.status or process_status()
+        return service.snapshot().to_dict()
+
+    @app.delete("/status/runs/{correlation_id}", status_code=204)
+    def dismiss_run(correlation_id: str) -> None:
+        service = dependencies.status or process_status()
+        service.dismiss_run(correlation_id)
+
+    @app.post("/status/runs/{correlation_id}/cancel", status_code=202)
+    def cancel_run(correlation_id: str) -> dict[str, str]:
+        if dependencies.batch is None or not dependencies.batch.cancel(correlation_id):
+            raise ConflictError("run is not an active batch training run")
+        return {"status": "cancelling"}
+
+    @app.post("/status/shutdown", status_code=202)
+    def shutdown(background: BackgroundTasks) -> dict[str, str]:
+        service = dependencies.status or process_status()
+        if service.has_active_runs():
+            raise ConflictError("cannot shut down while runs are active")
+        # Send SIGINT after the response is sent, so Uvicorn stops as it does on Ctrl+C.
+        background.add_task(os.kill, os.getpid(), signal.SIGINT)
+        return {"status": "shutting down"}
 
     @app.get("/health/live")
     def liveness() -> dict[str, str]:
@@ -152,6 +188,7 @@ def create_application() -> FastAPI:
     settings = AppSettings()
     registry = SportRegistry((NCAABB, MLB, NFL))
     backend = KerasBackend()
+    status = process_status()
     models = FilesystemModelRepository(settings.model_root, backend)
     if settings.event_database is None:
         raise ValueError("event database path is required")
@@ -164,6 +201,7 @@ def create_application() -> FastAPI:
         backend=backend,
         models=models,
         management=management,
+        status=status,
     )
     batch = BatchService(
         training=training,
@@ -171,6 +209,7 @@ def create_application() -> FastAPI:
         max_workers=settings.batch_workers,
         queue_capacity=settings.batch_queue_capacity,
         max_iterations=settings.max_batch_iterations,
+        status=status,
     )
     tournaments = TournamentService(
         registry=registry,
@@ -178,28 +217,10 @@ def create_application() -> FastAPI:
         models=models,
         backend=backend,
         management=management,
-        plugins=(
-            TournamentPlugin("NCAABB", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("NCAABB", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("NCAABB", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2021, "2021 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2022, "2022 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2023, "2023 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2009, "2009-10 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2020, "2020-21 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2021, "2021-22 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2022, "2022-23 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2026, "2026-27 (Ranking)", "TEAM_RANKING"),
-        ),
+        status=status,
+        available_tournament_years=provider.available_tournament_years,
         distance_factor=settings.tournament_distance_factor,
         nfl_playoff_results=provider.load_nfl_playoff_results,
-        plugin_available=lambda plugin: (
-            plugin.sport_id.casefold() != "nfl"
-            or provider.nfl_tournament_available(plugin.tournament_year)
-        ),
     )
     evaluation = EvaluationService(
         registry=registry,
@@ -217,6 +238,7 @@ def create_application() -> FastAPI:
         tournaments=tournaments,
         evaluation=evaluation,
         available_training_years=provider.available_training_years,
+        status=status,
     )
     return create_app(settings, dependencies)
 
@@ -250,13 +272,24 @@ def _configure_access_logging(level: str) -> None:
 
 
 def run() -> None:
-    uvicorn.run(
+    settings = AppSettings()
+    try:
+        sock = bind_first_free_port(
+            settings.bind_host, settings.port_start, settings.port_end
+        )
+    except NoFreePortError as error:
+        raise SystemExit(f"startup failed: {error}") from error
+    bound_port = sock.getsockname()[1]
+    process_status().bind_port(bound_port)
+    # basicConfig normally runs later, in create_application; configure it first.
+    logging.basicConfig(level=logging.INFO)
+    logger.info("sportsnet listening on %s:%d", settings.bind_host, bound_port)
+    config = uvicorn.Config(
         "sportsnet.main:create_application",
-        host=AppSettings().bind_host,
-        port=AppSettings().port,
         factory=True,
         workers=1,
     )
+    uvicorn.Server(config).run(sockets=[sock])
 
 
 def _verify_writable_directory(path: Path) -> None:

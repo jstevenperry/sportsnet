@@ -6,7 +6,6 @@ import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
-from uuid import UUID
 
 
 def _positive_float(value: str) -> float:
@@ -82,51 +81,23 @@ def main() -> int:
     try:
         years = _get_json(f"{sport_url}/tournamentYears", args.timeout)
         if not isinstance(years, list) or not all(
-            isinstance(year, dict) and type(year.get("tournamentYear")) is int
-            for year in years
+            type(year) is int for year in years
         ):
             print("Unexpected tournament years response.", file=sys.stderr)
             return 1
-        available_years = [year["tournamentYear"] for year in years]
+        available_years = years
         if args.tournament_year not in available_years:
             print(
-                f"No tournament plugin for {args.tournament_year}. "
+                f"No tournament season data for {args.tournament_year}. "
                 f"Available years: {', '.join(map(str, available_years)) or 'none'}.",
                 file=sys.stderr,
             )
             return 1
 
-        networks = _get_json(f"{sport_url}/networks", args.timeout)
-        if not isinstance(networks, list) or not all(
-            isinstance(network, dict) for network in networks
-        ):
-            print("Unexpected networks response.", file=sys.stderr)
-            return 1
-        network_ids: list[str] = []
-        for network in networks:
-            network_id = network.get("networkId")
-            try:
-                if network.get("networkSaved") is not True or not isinstance(
-                    network_id, str
-                ):
-                    raise ValueError("network is not a persisted network")
-                network_id = str(UUID(network_id))
-            except ValueError as error:
-                print(f"Invalid network: {error}.", file=sys.stderr)
-                return 1
-            if network_id not in network_ids:
-                network_ids.append(network_id)
-        if not network_ids:
-            print(f"No trained networks found for {args.sport}.", file=sys.stderr)
-            return 1
-        network_ids.sort()
-
         url = f"{sport_url}/simulations"
         request = Request(
             url,
-            data=json.dumps(
-                {"networkIds": network_ids, "tournamentYear": args.tournament_year}
-            ).encode("utf-8"),
+            data=json.dumps({"tournamentYear": args.tournament_year}).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Accept": "text/plain",
@@ -146,13 +117,13 @@ def main() -> int:
             )
             return 1
         used = (
-            f"{networks_used} of {len(network_ids)} requested"
+            f"{networks_used} trained networks"
             if networks_used.isdigit()
-            else f"up to {len(network_ids)} requested"
+            else "all saved networks"
         )
         print(
             f"Simulation completed for {args.sport} {args.tournament_year} "
-            f"using {used} trained networks.",
+            f"using {used}.",
             file=sys.stderr,
         )
         sys.stdout.write(result)

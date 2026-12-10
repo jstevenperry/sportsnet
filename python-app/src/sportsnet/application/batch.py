@@ -2,12 +2,11 @@
 
 import gc
 import logging
-import math
 import statistics
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
@@ -22,6 +21,7 @@ from sportsnet.application.training import (
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.metrics import ClassificationMetrics, confusion_matrix_table
+from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,7 @@ class BatchService:
         max_iterations: int = 10000,
         continue_on_failure: bool = False,
         id_factory: Callable[[], str] | None = None,
+        status: StatusService | None = None,
     ) -> None:
         if max_workers < 1 or queue_capacity < 0 or max_iterations < 1:
             raise ValidationError(
@@ -47,6 +48,7 @@ class BatchService:
         self.max_iterations = max_iterations
         self.continue_on_failure = continue_on_failure
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
+        self.status = status or StatusService()
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix="sportsnet-training"
         )
@@ -57,7 +59,11 @@ class BatchService:
         self._accepting = True
 
     def submit(
-        self, request: TrainingRequest, *, number_of_iterations: int
+        self,
+        request: TrainingRequest,
+        *,
+        number_of_iterations: int,
+        request_body: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         if not 1 <= number_of_iterations <= self.max_iterations:
             raise ValidationError(
@@ -80,7 +86,12 @@ class BatchService:
                 )
                 self._active[run_id] = cancellation
                 future = self._executor.submit(
-                    self._run, run_id, request, number_of_iterations, cancellation
+                    self._run,
+                    run_id,
+                    request,
+                    number_of_iterations,
+                    cancellation,
+                    request_body=request_body,
                 )
                 self._futures.add(future)
             except Exception:
@@ -106,6 +117,15 @@ class BatchService:
         _, pending = wait(futures, timeout=timeout_seconds)
         return not pending
 
+    def cancel(self, run_id: str) -> bool:
+        """Request cancellation of an active run. Returns False if it is not active."""
+        with self._lock:
+            cancellation = self._active.get(run_id)
+        if cancellation is None:
+            return False
+        cancellation.set()
+        return True
+
     def _forget_future(self, future: Future[None]) -> None:
         with self._lock:
             self._futures.discard(future)
@@ -116,10 +136,14 @@ class BatchService:
         request: TrainingRequest,
         iterations: int,
         cancellation: threading.Event,
+        *,
+        request_body: Mapping[str, object] | None = None,
     ) -> None:
         batch_data = getattr(self.training, "batch_data", None)
         with batch_data() if batch_data is not None else nullcontext():
-            self._run_iterations(run_id, request, iterations, cancellation)
+            self._run_iterations(
+                run_id, request, iterations, cancellation, request_body=request_body
+            )
 
     def _run_iterations(
         self,
@@ -127,11 +151,21 @@ class BatchService:
         request: TrainingRequest,
         iterations: int,
         cancellation: threading.Event,
+        *,
+        request_body: Mapping[str, object] | None = None,
     ) -> None:
         persisted = below_threshold = failed = cancelled = 0
         started = trained = training_target_not_met = evaluation_below_threshold = 0
         hidden_layer_counts_mask = 0
         total_iteration_seconds = 0.0
+        accuracy_results: list[tuple[float, int, str]] = []
+        escaped = False
+        self.status.start_run(
+            RunType.BATCH_TRAINING,
+            request.sport_id,
+            run_id,
+            request_body=request_body,
+        )
         try:
             for iteration in range(1, iterations + 1):
                 if cancellation.is_set():
@@ -145,6 +179,17 @@ class BatchService:
                     )
                     break
                 started += 1
+                eta_seconds = _estimated_remaining_seconds(
+                    completed=iteration - 1,
+                    remaining=iterations - iteration + 1,
+                    total_seconds=total_iteration_seconds,
+                )
+                self.status.set_activity(
+                    run_id,
+                    "training",
+                    Progress(iteration, iterations),
+                    estimated_remaining_seconds=eta_seconds,
+                )
                 iteration_started = time.monotonic()
                 seed = (
                     request.seed + iteration
@@ -172,6 +217,7 @@ class BatchService:
                     )
                     if outcome.status == "persisted":
                         persisted += 1
+                        self.status.record_saved_network(run_id)
                     elif outcome.status == "completed_below_threshold":
                         below_threshold += 1
                     else:
@@ -195,6 +241,16 @@ class BatchService:
                     iteration_seconds = max(0.0, time.monotonic() - iteration_started)
                     total_iteration_seconds += iteration_seconds
                     elapsed_time_millis = int(iteration_seconds * 1000)
+                    evaluation_accuracy = (
+                        outcome.metrics.accuracy
+                        if outcome.metrics is not None
+                        and outcome.status in ("persisted", "completed_below_threshold")
+                        else None
+                    )
+                    if evaluation_accuracy is not None:
+                        accuracy_results.append(
+                            (evaluation_accuracy, iteration, outcome.model_id)
+                        )
                     self.management.create(
                         management_event_type=ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END,
                         sport=request.sport_id,
@@ -204,13 +260,7 @@ class BatchService:
                             "iteration": iteration,
                             "networkId": outcome.model_id,
                             "seed": seed,
-                            "evaluationAccuracy": (
-                                outcome.metrics.accuracy
-                                if outcome.metrics is not None
-                                and outcome.status
-                                in ("persisted", "completed_below_threshold")
-                                else None
-                            ),
+                            "evaluationAccuracy": evaluation_accuracy,
                         },
                         elapsed_time_millis=elapsed_time_millis,
                     )
@@ -288,19 +338,12 @@ class BatchService:
                 finally:
                     outcome = None
                     gc.collect()
+        except BaseException:
+            escaped = True
+            raise
         finally:
-            try:
-                accuracy = _batch_accuracy(self.management, run_id, request.sport_id)
-            except Exception:
-                logger.exception(
-                    "Failed to calculate batch accuracy summary run_id=%s sport=%s",
-                    run_id,
-                    request.sport_id,
-                )
-                with self._lock:
-                    self._active.pop(run_id, None)
-                    self._capacity.release()
-                raise
+            self.status.set_activity(run_id, "summarizing")
+            accuracy = _summarize_accuracy(accuracy_results)
             hidden_layer_counts = [
                 count
                 for count in range(hidden_layer_counts_mask.bit_length())
@@ -427,6 +470,14 @@ class BatchService:
                 with self._lock:
                     self._active.pop(run_id, None)
                     self._capacity.release()
+                    self.status.end_run(
+                        run_id,
+                        Outcome.FAILED
+                        if failed or escaped
+                        else Outcome.CANCELLED
+                        if cancelled
+                        else Outcome.COMPLETED,
+                    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,30 +491,9 @@ class _AccuracySummary:
     median: float | None = None
 
 
-def _batch_accuracy(
-    management: ManagementService, run_id: str, sport: str
+def _summarize_accuracy(
+    results: list[tuple[float, int, str]],
 ) -> _AccuracySummary:
-    events = management.search(
-        correlation_id=run_id,
-        sport=sport,
-        event_types=(ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END,),
-    )
-    results: list[tuple[float, int, str]] = []
-    for event in events:
-        value = event.additional_context.get("evaluationAccuracy")
-        if value is None:
-            continue
-        iteration = event.additional_context.get("iteration")
-        network_id = event.additional_context.get("networkId")
-        if (
-            not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or not 0 <= value <= 1
-            or not isinstance(iteration, int)
-            or not isinstance(network_id, str)
-        ):
-            raise ValidationError("invalid batch iteration accuracy event")
-        results.append((float(value), iteration, network_id))
     if not results:
         return _AccuracySummary(0)
     lowest = min(results, key=lambda result: (result[0], result[1]))
@@ -491,14 +521,24 @@ def _format_duration(seconds: float) -> str:
 ETA_MIN_COMPLETED_ITERATIONS = 10
 
 
-def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+def _estimated_remaining_seconds(
+    *, completed: int, remaining: int, total_seconds: float
+) -> float | None:
     if completed <= ETA_MIN_COMPLETED_ITERATIONS:
+        return None
+    return (total_seconds / completed) * remaining
+
+
+def _estimate_remaining(*, completed: int, remaining: int, total_seconds: float) -> str:
+    seconds = _estimated_remaining_seconds(
+        completed=completed, remaining=remaining, total_seconds=total_seconds
+    )
+    if seconds is None:
         return (
             "not enough data "
             f"(ETA starts after {ETA_MIN_COMPLETED_ITERATIONS} iterations)"
         )
-    average_seconds = total_seconds / completed
-    return _format_duration(average_seconds * remaining)
+    return _format_duration(seconds)
 
 
 def _format_accuracy(value: float | None) -> str:

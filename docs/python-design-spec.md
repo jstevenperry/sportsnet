@@ -568,7 +568,8 @@ are obsolete and unused.
 
 Batch requests MUST be accepted with a positive bounded iteration count,
 assigned a correlation/job ID before queue insertion, and return `202`.
-Progress and terminal state are discoverable from durable management events.
+Progress and terminal state are discoverable from `GET /status` (§8.4). A
+cancelled batch run reports the `FAILED` outcome.
 Use a bounded in-process queue and a fixed number of worker slots configured
 at startup; reject overload explicitly instead of creating unbounded tasks or
 threads. The v1 deployment MUST run one Uvicorn worker process so queue and
@@ -625,19 +626,18 @@ TTL/capacity/invalidation rules. Cache parsed immutable data, never mutable
 training matrices or Keras models. Cache metrics/evictions MUST be
 observable.
 
-### 7.2 Durable management events
+### 7.2 Management events
 
-Persist management events in SQLite using transactions. Index `eventId`,
-`correlationId`, sport, type, and timestamp. Configure WAL, foreign keys,
-busy timeout, and safe transaction boundaries. Open a connection per
-operation (or use an equivalent rigorously thread-safe strategy); do not
-share a default thread-bound sqlite connection across FastAPI worker threads.
-Event insertion and index changes MUST be atomic.
+New management events MUST NOT be written to disk. The SQLite event store
+remains readable. Events persisted by earlier runs are returned by the
+management read routes. The store indexes `eventId`, `correlationId`, sport,
+type, and timestamp. Configure WAL, foreign keys, and a busy timeout. Open a
+connection per operation (or use an equivalent rigorously thread-safe strategy);
+do not share a default thread-bound sqlite connection across FastAPI worker
+threads.
 
-Default retention is no age-based expiration. If retention is configured,
-eviction is explicit and observable. Never maintain the authoritative event
-history solely in memory. Concurrent create/search and process restart MUST
-preserve the documented behavior.
+Events are not expired by default. Concurrent searches MUST return consistent
+results.
 
 Implement all management routes, filter-intersection semantics, repeated
 event-type set semantics, deterministic ordering, positive `mostRecentN`,
@@ -687,7 +687,8 @@ data.
 
 Build the application through `create_app(settings, dependencies)` and a
 FastAPI lifespan context. Routers receive application services through
-dependency injection. Do not use global mutable service singletons.
+dependency injection. Do not use global mutable service singletons, except the process status service
+described in §8.4.
 
 Register NCAA, MLB, NFL, management, and health routers under the paths below.
 Sport-specific route handlers MUST only perform transport validation,
@@ -729,14 +730,16 @@ serialize domain dataclasses or NumPy arrays implicitly.
 | `GET /management/events/{eventId}` | Event or `404`. |
 | `GET /management/searchEvents` | AND of all supplied filters; requires correlation ID, sport, or event type; positive `mostRecentN` when supplied. |
 | `GET /management/stats` | Same filters; summaries grouped by correlation ID. |
+| `GET /status` | Process status object defined in §8.4. |
+| `GET /{sport}/networks/metadata` | `200`, `{"fields": [...]}` defined in §8.4; declared before `/{sport}/networks/{networkId}`. |
 
 Unknown query parameters SHOULD be rejected.
 
 Preserve legacy descriptor JSON field names, types, threshold precedence,
 timestamps at compatibility boundaries, stable confusion-matrix CSV, and
 event/summary names specified in the interface/storage spec. Resolve
-`networkPerformanceThreshold` before `networkThreshold`, then configuration;
-return both legacy aliases with the resolved value. Generate UUIDs, dimensions,
+`networkPerformanceThreshold`, then configuration; return both legacy
+threshold fields with the resolved value. Generate UUIDs, dimensions,
 timestamps, metrics, saved state, and resolved architecture server-side.
 
 When training completes without a qualifying persisted network, return HTTP
@@ -812,6 +815,28 @@ team keys, and all required participant/team joins. A layout mismatch or
 invalid required row MUST fail the request before any prediction or output is
 produced; never return partial rankings or picks. Record a correlated failure
 event with a source-located diagnostic.
+
+### 8.4 Process status, port binding, and CORS
+
+The wire contract for these routes is in the interfaces spec §1.8.
+
+- `StatusService` is a framework-independent, thread-safe object. It holds every
+  run that the process has started, keyed by `correlationId`, in memory. It
+  returns immutable snapshots to readers. It is created once per process and
+  passed to services through `ApplicationDependencies`.
+- Services pass their `correlationId` with every start, activity, and end call.
+  Calls for one run never change the state of another run.
+- Application services report run start, phase changes, progress changes, and
+  run end to the status service. Services MUST NOT import FastAPI to do so.
+- The `/status` route serializes a snapshot with camelCase keys and epoch
+  milliseconds.
+- `main.run()` binds the port with the first-free-port helper, records it in
+  the status service, and passes the bound socket to Uvicorn so the process
+  serves on the reported port.
+- `create_app` registers `CORSMiddleware` with the configured origins, methods,
+  and headers.
+- The metadata route builds its `fields` list from the batch request DTO and the
+  simulation request DTO, using their model fields and aliases.
 
 ## 9. Test-first development specification
 
@@ -1013,7 +1038,8 @@ The application is complete only when:
   rejected when incompatible;
 - below-threshold models are not returned, saved, cached, or otherwise
   retained after their request;
-- management history/search and model metadata survive restart;
+- model metadata survives restart; management search returns events persisted
+  by earlier runs and writes no new events;
 - all specified API routes have contract tests;
 - deterministic tournament output matches fixtures;
 - startup, readiness, bounded batch processing, cancellation, and shutdown

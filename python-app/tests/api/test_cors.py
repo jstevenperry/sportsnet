@@ -1,0 +1,94 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sportsnet.adapters.sqlite_store import SQLiteEventStore
+from sportsnet.application.dependencies import ApplicationDependencies
+from sportsnet.application.management import ManagementService
+from sportsnet.config import AppSettings
+from sportsnet.main import create_app
+from sportsnet.sports.registry import SportRegistry
+
+ALLOWED = "http://localhost:3000"
+
+
+def _client(tmp_path: Path, **settings_overrides) -> TestClient:
+    store = SQLiteEventStore(tmp_path / "events.sqlite")
+    management = ManagementService(store)
+    dependencies = ApplicationDependencies(
+        registry=SportRegistry(()),
+        management=management,
+        training=SimpleNamespace(),
+        models=SimpleNamespace(),
+        batch=SimpleNamespace(),
+        tournaments=SimpleNamespace(),
+        evaluation=SimpleNamespace(),
+    )
+    settings = AppSettings(
+        _env_file=None,
+        resource_root=tmp_path,
+        event_database=tmp_path / "events.sqlite",
+        **settings_overrides,
+    )
+    return TestClient(create_app(settings, dependencies))
+
+
+def _preflight(client: TestClient, origin: str):
+    return client.options(
+        "/ncaabb/networks",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+
+def test_default_allowed_origin_is_next_dev_server() -> None:
+    assert AppSettings(_env_file=None).cors_allowed_origins == [ALLOWED]
+
+
+def test_allowed_origins_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "SPORTSNET_CORS_ALLOWED_ORIGINS", '["http://a.test", "http://b.test"]'
+    )
+    assert AppSettings(_env_file=None).cors_allowed_origins == [
+        "http://a.test",
+        "http://b.test",
+    ]
+
+
+def test_preflight_from_allowed_origin_returns_cors_headers(tmp_path: Path) -> None:
+    response = _preflight(_client(tmp_path), ALLOWED)
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED
+    methods = {
+        item.strip()
+        for item in response.headers["access-control-allow-methods"].split(",")
+    }
+    assert {"GET", "POST", "OPTIONS"} <= methods
+    allowed_headers = {
+        item.strip().lower()
+        for item in response.headers["access-control-allow-headers"].split(",")
+    }
+    assert "content-type" in allowed_headers
+
+
+def test_preflight_from_unlisted_origin_has_no_allow_origin_header(
+    tmp_path: Path,
+) -> None:
+    response = _preflight(_client(tmp_path), "http://evil.example")
+
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_configured_origin_list_replaces_default(tmp_path: Path) -> None:
+    client = _client(tmp_path, cors_allowed_origins=["http://ops.test"])
+
+    assert _preflight(client, "http://ops.test").headers[
+        "access-control-allow-origin"
+    ] == ("http://ops.test")
+    assert "access-control-allow-origin" not in _preflight(client, ALLOWED).headers

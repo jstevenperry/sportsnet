@@ -208,7 +208,7 @@ integration tests.
    reader's perspective. A partial write MUST NOT be discoverable as a valid
    model.
 7. Batch jobs MUST expose a correlation identifier and observable lifecycle
-   events. Cancellation MUST be checked at bounded intervals (at least once
+   state through the status interface and logs. Cancellation MUST be checked at bounded intervals (at least once
    per training epoch and between batch iterations).
 8. Errors MUST be explicit and actionable. Do not return an empty success
    response or an empty model in place of a failed repository/backend
@@ -221,6 +221,9 @@ integration tests.
 10. User-visible differences from the legacy API, including model type enum
    values, metric definitions, normalization, smoothing, and plugin years,
    MUST follow the contracts in this specification and be covered by tests.
+11. A running process MUST report its activity to an in-process status service.
+   Status MUST be derived from code reporting, not from logs or management
+   events, and MUST be readable while a run is in progress.
 
 ## Completion gates
 

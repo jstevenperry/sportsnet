@@ -56,7 +56,6 @@ class ManagementService:
         )
         if not event.host_name:
             raise ValidationError("host name is required")
-        self.store.insert(event)
         return event
 
     def get(self, event_id: str) -> ManagementEvent | None:

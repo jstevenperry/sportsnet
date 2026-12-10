@@ -4,12 +4,10 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
 CLIENT = Path(__file__).parent / "simulation_client.py"
-NETWORK_IDS = [str(uuid4()), str(uuid4())]
 
 
 @pytest.fixture
@@ -23,22 +21,7 @@ def server():
         def do_GET(self):
             self.requests.append((self.path, None))
             if self.path.endswith("/tournamentYears"):
-                self._send_json(
-                    [
-                        {
-                            "tournamentYear": 2024,
-                            "pluginDescription": "2024 Ranking",
-                            "outputType": "TEAM_RANKING",
-                        }
-                    ]
-                )
-            elif self.path.endswith("/networks"):
-                self._send_json(
-                    [
-                        {"networkId": network_id, "networkSaved": True}
-                        for network_id in NETWORK_IDS
-                    ]
-                )
+                self._send_json([2024])
             else:
                 self._send_json({"message": "not found"}, status=404)
 
@@ -92,22 +75,18 @@ def _run_client(httpd, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_simulation_uses_all_saved_networks(server) -> None:
+def test_simulation_posts_only_tournament_year(server) -> None:
     httpd, handler = server
     result = _run_client(httpd)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
-    assert "using 1 of 2 requested trained networks" in result.stderr
+    assert "using 1 trained networks" in result.stderr
     assert [path for path, _ in handler.requests] == [
         "/ncaabb/tournamentYears",
-        "/ncaabb/networks",
         "/ncaabb/simulations",
     ]
-    assert handler.requests[-1][1] == {
-        "networkIds": sorted(NETWORK_IDS),
-        "tournamentYear": 2024,
-    }
+    assert handler.requests[-1][1] == {"tournamentYear": 2024}
 
 
 def test_unavailable_tournament_year_is_reported(server) -> None:

@@ -13,6 +13,7 @@ from sportsnet.application.training import (
 from sportsnet.domain.models import ModelHandle
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.registry import SportRegistry
+from sportsnet.status import StatusService
 
 
 class ApiModelRepository(ModelRepository, Protocol):
@@ -27,14 +28,20 @@ class ApiModelRepository(ModelRepository, Protocol):
 
 class BatchRunner(Protocol):
     def submit(
-        self, request: TrainingRequest, *, number_of_iterations: int
+        self,
+        request: TrainingRequest,
+        *,
+        number_of_iterations: int,
+        request_body: Mapping[str, object] | None = None,
     ) -> Mapping[str, object]: ...
+
+    def cancel(self, run_id: str) -> bool: ...
 
     def shutdown(self, timeout_seconds: float = 30.0) -> bool: ...
 
 
 class TournamentRunner(Protocol):
-    def years(self, sport: str) -> tuple[Mapping[str, object], ...]: ...
+    def years(self, sport: str) -> tuple[int, ...]: ...
 
     def run(self, sport: str, request: Mapping[str, object]) -> str: ...
 
@@ -59,3 +66,4 @@ class ApplicationDependencies:
     tournaments: TournamentRunner | None = None
     evaluation: EvaluationRunner | None = None
     available_training_years: Callable[[str], tuple[int, ...]] | None = None
+    status: StatusService | None = None

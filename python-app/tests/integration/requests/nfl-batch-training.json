@@ -3,7 +3,7 @@
   "yearsToEvaluateNetwork": [2009],
   "numberOfBatchIterations": 1000,
   "networkStructureAlgorithm": "TAPERED_TREE",
-  "numberOfHiddenLayers": 9,
+  "numberOfHiddenLayers": 11,
   "maxNumberOfTrainingEpochs": 1000,
   "networkEvaluationIndex": 1,
   "reportingInterval": 10,

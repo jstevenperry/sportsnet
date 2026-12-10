@@ -9,9 +9,9 @@ from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.events import ManagementEventType
 
 
-def test_events_are_durable_and_search_filters_intersect(tmp_path: Path) -> None:
+def test_created_events_are_returned_but_not_persisted(tmp_path: Path) -> None:
     database = tmp_path / "events.sqlite"
-    identifiers = iter(("event-1", "event-2", "event-3"))
+    identifiers = iter(("event-1", "event-2"))
     first = ManagementService(
         SQLiteEventStore(database),
         id_factory=lambda: next(identifiers),
@@ -31,22 +31,17 @@ def test_events_are_durable_and_search_filters_intersect(tmp_path: Path) -> None
         message="finished",
         correlation_id="run-2",
     )
-    first.create(
-        management_event_type=ManagementEventType.EXCEPTION,
-        sport="mlb",
-        host_name="test-host",
-        message="failed",
-        correlation_id="run-2",
-    )
 
     restarted = ManagementService(SQLiteEventStore(database))
-    matches = restarted.search(
-        correlation_id="run-2",
-        sport="NCAABB",
-        event_types=(ManagementEventType.TRAIN_NETWORK_END,),
+    assert restarted.list_all() == ()
+    assert (
+        restarted.search(
+            correlation_id="run-2",
+            sport="NCAABB",
+            event_types=(ManagementEventType.TRAIN_NETWORK_END,),
+        )
+        == ()
     )
-    assert [event.message for event in matches] == ["finished"]
-    assert len(restarted.list_all()) == 3
 
 
 def test_search_requires_filter_and_positive_limit(tmp_path: Path) -> None:

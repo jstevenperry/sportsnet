@@ -10,6 +10,7 @@ from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.domain.datasets import assemble_dataset
 from sportsnet.domain.errors import ValidationError
 from sportsnet.sports.mlb.csv_repository import (
+    canonicalize_team,
     load_mlb_participants,
     load_mlb_season,
 )
@@ -357,6 +358,11 @@ def test_mlb_merge_uses_errors_column_and_synthetic_alias(tmp_path: Path) -> Non
     assert records["Current Club"].features[63:78] == (
         (57.0,) + (0.0,) * 6 + (86.0,) + (0.0,) * 7
     )
+
+
+def test_mlb_athletics_alias_resolves_to_oakland_athletics() -> None:
+    assert canonicalize_team("Athletics") == "Oakland Athletics"
+    assert canonicalize_team("Oakland Athletics") == "Oakland Athletics"
 
 
 def test_mlb_blank_statistics_become_zero_in_every_input_file(tmp_path: Path) -> None:
