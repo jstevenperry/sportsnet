@@ -162,10 +162,11 @@ that are not among its own training or evaluation years.
 
 A simulation uses saved networks as an **ensemble** to rank the teams in a
 tournament year. Request it with `POST /{sport}/simulations` and a body of
-`{"networkIds": [...], "tournamentYear": <year>}`. The year must be one listed
-by `GET /{sport}/tournamentYears` (each year has a tournament plugin that owns
-the scoring and the output format). The tournament season data for that year
-must be available and complete.
+`{"tournamentYear": <year>}`. The server uses every saved network for the sport.
+The year must be one listed
+by `GET /{sport}/tournamentYears`, which returns a plain list of integers. A year
+is listed when its complete tournament season data exists under
+`SPORTSNET_RESOURCE_ROOT`.
 
 The server works through these steps:
 

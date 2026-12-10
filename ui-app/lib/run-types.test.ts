@@ -10,7 +10,6 @@ const allFields = [
   field("years_to_train"),
   field("max_epochs"),
   field("number_of_batch_iterations"),
-  field("network_ids"),
   field("tournament_year"),
 ];
 
@@ -30,6 +29,6 @@ describe("fieldsForRunType", () => {
   it("offers only simulation fields for simulation", () => {
     expect(
       fieldsForRunType(allFields, "SIMULATION").map((f) => f.name),
-    ).toEqual(["network_ids", "tournament_year"]);
+    ).toEqual(["tournament_year"]);
   });
 });

@@ -1,7 +1,7 @@
 import type { FieldMeta } from "@/lib/metadata-client";
 import type { RunType } from "@/lib/types";
 
-const SIMULATION_FIELDS = new Set(["network_ids", "tournament_year"]);
+const SIMULATION_FIELDS = new Set(["tournament_year"]);
 const BATCH_ONLY_FIELDS = new Set(["number_of_batch_iterations"]);
 
 export function fieldsForRunType(

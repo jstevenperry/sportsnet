@@ -68,8 +68,7 @@ def _request() -> dict:
 def test_nfl_train_persist_and_simulate(nfl_client: TestClient) -> None:
     assert nfl_client.get("/nfl/trainingYears").json() == [2019, 2020, 2021]
     tournaments = nfl_client.get("/nfl/tournamentYears").json()
-    assert {item["tournamentYear"] for item in tournaments} == {2021}
-    assert all(item["outputType"] == "TEAM_RANKING" for item in tournaments)
+    assert tournaments == [2019, 2020, 2021]
     response = nfl_client.post("/nfl/networks", json=_request())
     assert response.status_code == 200, response.text
     result = response.json()
@@ -210,14 +209,9 @@ def test_nfl_tournament_years_follow_available_and_valid_files(
     directory = tmp_path / "resources" / "NFL" / "data" / "2021"
     defense = directory / "2021-Team-Defense.csv"
     defense.unlink()
-    assert nfl_client.get("/nfl/tournamentYears").json() == []
+    assert nfl_client.get("/nfl/tournamentYears").json() == [2019, 2020]
     _write_data(tmp_path / "resources", 2021)
-    assert len(nfl_client.get("/nfl/tournamentYears").json()) == 1
-    with defense.open("a", encoding="utf-8") as stream:
-        stream.write("malformed,row\n")
-    response = nfl_client.get("/nfl/tournamentYears")
-    assert response.status_code == 400
-    assert response.json()["code"] == "validation_error"
+    assert nfl_client.get("/nfl/tournamentYears").json() == [2019, 2020, 2021]
 
 
 def test_nfl_batch_uses_shared_training(nfl_client: TestClient, tmp_path: Path) -> None:

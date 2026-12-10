@@ -82,16 +82,16 @@ export default function Home() {
                 {shutdownMessage && <p>{shutdownMessage}</p>}
               </section>
 
-              {busy ? (
+              {busy && (
                 <p>This process is busy. Wait for the run to finish before starting another.</p>
-              ) : (
-                <RunForm
-                  key={selected.port}
-                  baseUrl={config.baseUrl}
-                  port={selected.port}
-                  sports={config.sports}
-                />
               )}
+              <RunForm
+                key={selected.port}
+                baseUrl={config.baseUrl}
+                port={selected.port}
+                sports={config.sports}
+                busy={busy}
+              />
             </>
           )}
         </div>

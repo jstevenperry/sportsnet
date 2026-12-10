@@ -17,6 +17,7 @@ const run = (overrides: Partial<RunStatus> = {}): RunStatus => ({
   outcome: null,
   savedNetworks: null,
   requestBody: null,
+  result: null,
   ...overrides,
 });
 
@@ -150,6 +151,12 @@ function fakeBackend(startResponse: () => Response) {
       if (url.endsWith("/trainingYears")) {
         return new Response(JSON.stringify([2019, 2020, 2021]), { status: 200 });
       }
+      if (url.endsWith("/tournamentYears")) {
+        return new Response(
+          JSON.stringify([2024]),
+          { status: 200 },
+        );
+      }
       return startResponse();
     },
   );
@@ -161,6 +168,7 @@ function renderForm(fetchImpl: ReturnType<typeof fakeBackend>) {
       baseUrl="http://localhost"
       port={8287}
       sports={["mlb"]}
+      busy={false}
       fetchImpl={fetchImpl}
     />,
   );

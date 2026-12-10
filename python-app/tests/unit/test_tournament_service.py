@@ -9,7 +9,7 @@ import pytest
 
 from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
 from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import SeasonData
@@ -75,7 +75,7 @@ def _service(tmp_path: Path, *, status: StatusService | None = None):
         models=models,
         backend=_Backend(),
         management=_RecordingManagement(tmp_path / "events.sqlite"),
-        plugins=(TournamentPlugin("synthetic", 2024, "2024 Ranking", "TEAM_RANKING"),),
+        available_tournament_years=lambda sport: (2024,),
         distance_factor=0,
         status=status,
     )
@@ -168,11 +168,11 @@ def test_tournament_collects_after_skipped_or_failed_model(
     assert collections == [1]
 
 
-def test_tournament_rejects_missing_plugin_before_model_inference(
+def test_tournament_rejects_year_without_season_data_before_model_inference(
     tmp_path: Path,
 ) -> None:
     service, _, models = _service(tmp_path)
-    with pytest.raises(ValidationError, match="plugin"):
+    with pytest.raises(ValidationError, match="no tournament season data"):
         service.run("synthetic", {"networkIds": ["model-a"], "tournamentYear": 2020})
     assert models.calls == 0
 
@@ -359,7 +359,7 @@ def test_nfl_comparison_logs_only_networks_actually_used(
     service, data, models = _service(tmp_path)
     schema = replace(service.registry.get("synthetic"), sport_id="nfl")
     service.registry = SportRegistry((schema,))
-    service.plugins = (TournamentPlugin("nfl", 2024, "2024", "TEAM_RANKING"),)
+    service.available_tournament_years = lambda sport: (2024,)
     service.nfl_playoff_results = lambda year: tuple(
         PlayoffGame(round_name, "Alpha", "Beta, Club", 3, 1) for round_name in ROUNDS
     )

@@ -126,10 +126,7 @@ def test_metadata_includes_simulation_fields(tmp_path: Path) -> None:
     response = _client(tmp_path).get("/mlb/networks/metadata")
 
     fields = _fields(response.json())
-    network_ids = fields["network_ids"]
-    assert network_ids["alias"] == "networkIds"
-    assert network_ids["type"] == "array"
-    assert network_ids["required"] is True
+    assert "network_ids" not in fields
 
     tournament_year = fields["tournament_year"]
     assert tournament_year["alias"] == "tournamentYear"

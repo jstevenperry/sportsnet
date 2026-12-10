@@ -54,7 +54,7 @@ class _Batch:
 
 class _Tournaments:
     def years(self, sport: str):
-        return ({"tournamentYear": 2024, "outputType": "TEAM_RANKING"},)
+        return (2024,)
 
     def run(self, sport: str, request):
         return self.run_counted(sport, request)[0]
@@ -108,7 +108,7 @@ def test_sport_routes_cover_years_batch_simulation_and_evaluation(
     network_id = str(uuid4())
     with client:
         assert client.get("/ncaabb/trainingYears").json() == [2020, 2021]
-        assert client.get("/mlb/tournamentYears").json()[0]["tournamentYear"] == 2024
+        assert client.get("/mlb/tournamentYears").json() == [2024]
         assert client.get(f"/ncaabb/networks/{network_id}").json() is None
 
         batch = client.post(
@@ -126,7 +126,7 @@ def test_sport_routes_cover_years_batch_simulation_and_evaluation(
 
         simulation = client.post(
             "/mlb/simulations",
-            json={"networkIds": [network_id], "tournamentYear": 2024},
+            json={"tournamentYear": 2024},
         )
         assert simulation.status_code == 200
         assert simulation.headers["content-type"] == "text/plain; charset=utf-8"

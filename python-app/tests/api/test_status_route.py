@@ -23,6 +23,7 @@ RUN_KEYS = {
     "outcome",
     "savedNetworks",
     "requestBody",
+    "result",
 }
 
 
@@ -131,3 +132,33 @@ def test_shutdown_signals_process_when_all_runs_are_idle(
 
     assert response.status_code == 202
     assert signalled == [(os.getpid(), signal.SIGINT)]
+
+
+def test_dismiss_removes_finished_run_and_its_result(tmp_path: Path) -> None:
+    status = StatusService()
+    status.start_run(RunType.SIMULATION, "nfl", "sim-1")
+    status.set_result("sim-1", "Rank,Team Name,Tournament Score\n1,A,1.0000")
+    status.end_run("sim-1", Outcome.COMPLETED)
+    client = _client(tmp_path, status)
+
+    assert client.get("/status").json()["runs"][0]["result"].startswith("Rank,")
+    response = client.delete("/status/runs/sim-1")
+
+    assert response.status_code == 204
+    assert client.get("/status").json()["runs"] == []
+
+
+def test_dismiss_is_refused_while_run_is_active(tmp_path: Path) -> None:
+    status = StatusService()
+    status.start_run(RunType.SIMULATION, "nfl", "sim-1")
+
+    response = _client(tmp_path, status).delete("/status/runs/sim-1")
+
+    assert response.status_code == 409
+    assert len(status.snapshot().runs) == 1
+
+
+def test_dismiss_unknown_run_returns_404(tmp_path: Path) -> None:
+    response = _client(tmp_path, StatusService()).delete("/status/runs/missing")
+
+    assert response.status_code == 404

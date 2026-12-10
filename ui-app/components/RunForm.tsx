@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchNetworksMetadata, type FieldMeta } from "@/lib/metadata-client";
 import { fetchTrainingYears } from "@/lib/training-years-client";
+import { fetchTournamentYears } from "@/lib/tournament-years-client";
 import { defaultText, moveYear, optionsFor, yearsFromText } from "@/lib/form-values";
 import { fieldsForRunType } from "@/lib/run-types";
 import { buildRequestBody } from "@/lib/request-builder";
@@ -25,14 +26,15 @@ interface RunFormProps {
   baseUrl: string;
   port: number;
   sports: string[];
+  busy: boolean;
   fetchImpl?: FetchLike;
 }
 
 type Loaded =
-  | { key: string; fields: FieldMeta[]; years: number[] }
+  | { key: string; fields: FieldMeta[]; years: number[]; tournamentYears: number[] }
   | { key: string; error: string };
 
-export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
+export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps) {
   const [sport, setSport] = useState(sports[0] ?? "");
   const [runType, setRunType] = useState<RunType>("SINGLE_TRAINING");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -48,9 +50,10 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
     Promise.all([
       fetchNetworksMetadata(baseUrl, port, sport, fetchImpl),
       fetchTrainingYears(baseUrl, port, sport, fetchImpl),
+      fetchTournamentYears(baseUrl, port, sport, fetchImpl),
     ])
-      .then(([fields, years]) => {
-        if (active) setLoaded({ key, fields, years });
+      .then(([fields, years, tournamentYears]) => {
+        if (active) setLoaded({ key, fields, years, tournamentYears });
       })
       .catch((error: unknown) => {
         if (active) {
@@ -68,7 +71,15 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
   const current = loaded?.key === key ? loaded : null;
   const allFields = current && "fields" in current ? current.fields : [];
   const years = current && "years" in current ? current.years : [];
+  const tournamentYears = current && "tournamentYears" in current ? current.tournamentYears : [];
   const visible = fieldsForRunType(allFields, runType);
+
+  function choicesFor(field: FieldMeta): string[] | null {
+    if (field.name === "tournament_year") {
+      return [...tournamentYears].sort((a, b) => b - a).map(String);
+    }
+    return optionsFor(field);
+  }
 
   function valueOf(field: FieldMeta): string {
     return field.name in edits ? edits[field.name] : defaultText(field.default);
@@ -187,7 +198,7 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
                     {field.alias}
                     {field.required && <span> (required)</span>}
                   </label>
-                  {optionsFor(field) ? (
+                  {choicesFor(field) ? (
                     <select
                       id={inputId}
                       value={valueOf(field)}
@@ -195,7 +206,7 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
                     >
                       {!field.required && <option value="">(not set)</option>}
                       {field.required && <option value="">(choose one)</option>}
-                      {optionsFor(field)?.map((choice) => (
+                      {choicesFor(field)?.map((choice) => (
                         <option key={choice} value={choice}>
                           {choice}
                         </option>
@@ -215,7 +226,7 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
           </fieldset>
         )}
 
-        <button type="submit" disabled={pending || !current || !("fields" in current)}>
+        <button type="submit" disabled={pending || busy || !current || !("fields" in current)}>
           Start run
         </button>
       </form>
@@ -231,7 +242,6 @@ export function RunForm({ baseUrl, port, sports, fetchImpl }: RunFormProps) {
       {result?.ok && (
         <div>
           <p>Run started (HTTP {result.status}).</p>
-          {result.contentType?.includes("csv") && <pre>{result.text}</pre>}
         </div>
       )}
 

@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 
+from sportsnet.domain.errors import ConflictError, NotFoundError
+
 
 class RunType(Enum):
     SINGLE_TRAINING = "SINGLE_TRAINING"
@@ -45,6 +47,7 @@ class RunSnapshot:
     outcome: Outcome | None
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
+    result: str | None = None
 
     @property
     def state(self) -> str:
@@ -72,6 +75,7 @@ class RunSnapshot:
             "requestBody": (
                 dict(self.request_body) if self.request_body is not None else None
             ),
+            "result": self.result,
         }
 
 
@@ -103,6 +107,7 @@ class _RunRecord:
     outcome: Outcome | None = None
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
+    result: str | None = None
 
     def freeze(self) -> RunSnapshot:
         return RunSnapshot(
@@ -116,6 +121,7 @@ class _RunRecord:
             outcome=self.outcome,
             saved_networks=self.saved_networks,
             request_body=self.request_body,
+            result=self.result,
         )
 
 
@@ -154,6 +160,20 @@ class StatusService:
             run = self._runs[correlation_id]
             assert run.saved_networks is not None
             run.saved_networks += 1
+
+    def set_result(self, correlation_id: str, result: str) -> None:
+        with self._lock:
+            self._runs[correlation_id].result = result
+
+    def dismiss_run(self, correlation_id: str) -> None:
+        """Remove a finished run and its result from memory."""
+        with self._lock:
+            run = self._runs.get(correlation_id)
+            if run is None:
+                raise NotFoundError(f"no run with correlation id {correlation_id}")
+            if run.ended_at_millis is None:
+                raise ConflictError("cannot dismiss a run that is still active")
+            del self._runs[correlation_id]
 
     def set_activity(
         self, correlation_id: str, activity: str, progress: Progress | None = None

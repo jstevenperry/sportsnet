@@ -324,6 +324,33 @@ button:disabled {
   color: #ffffff;
 }
 
+.ranking-table {
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  min-width: 20rem;
+}
+
+.ranking-table caption {
+  text-align: left;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.ranking-table th,
+.ranking-table td {
+  border-bottom: 1px solid #d4d4d8;
+  padding: 0.25rem 0.75rem;
+  text-align: left;
+}
+
+.ranking-table td:first-child {
+  text-align: right;
+}
+
+.ranking-table td:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
 .run dd {
   margin: 0;
   min-width: 0;

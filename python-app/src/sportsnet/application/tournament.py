@@ -1,4 +1,4 @@
-"""Persisted-model tournament inference with plugin-owned scoring parameters."""
+"""Persisted-model tournament inference over discovered season data."""
 
 import csv
 import gc
@@ -7,7 +7,6 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy as np
@@ -41,14 +40,6 @@ class TournamentBackend(Protocol):
     def predict_scores(self, model: object, features: NDArray[Any]) -> NDArray[Any]: ...
 
 
-@dataclass(frozen=True, slots=True)
-class TournamentPlugin:
-    sport_id: str
-    tournament_year: int
-    description: str
-    output_type: str
-
-
 class TournamentService:
     def __init__(
         self,
@@ -58,10 +49,9 @@ class TournamentService:
         models: TournamentModels,
         backend: TournamentBackend,
         management: ManagementService,
-        plugins: Sequence[TournamentPlugin],
+        available_tournament_years: Callable[[str], tuple[int, ...]],
         distance_factor: float = 0.0,
         allow_evaluation_years_for_prediction: bool = False,
-        plugin_available: Callable[[TournamentPlugin], bool] | None = None,
         nfl_playoff_results: Callable[[int], tuple[PlayoffGame, ...] | None]
         | None = None,
         status: StatusService | None = None,
@@ -74,37 +64,15 @@ class TournamentService:
         self.models = models
         self.backend = backend
         self.management = management
-        self.plugins = tuple(plugins)
-        self.plugin_available = plugin_available
+        self.available_tournament_years = available_tournament_years
         self.nfl_playoff_results = nfl_playoff_results
         self.distance_factor = distance_factor
         self.allow_evaluation_years_for_prediction = (
             allow_evaluation_years_for_prediction
         )
-        if any(
-            plugin.output_type not in {"BRACKET", "TEAM_RANKING"} for plugin in plugins
-        ):
-            raise ValidationError("unsupported tournament plugin output type")
-        keys = [
-            (plugin.sport_id.casefold(), plugin.tournament_year) for plugin in plugins
-        ]
-        if len(set(keys)) != len(keys):
-            raise ValidationError("duplicate tournament plugin")
 
-    def years(self, sport: str) -> tuple[Mapping[str, object], ...]:
-        return tuple(
-            {
-                "tournamentYear": plugin.tournament_year,
-                "pluginDescription": plugin.description,
-                "outputType": plugin.output_type,
-            }
-            for plugin in sorted(
-                self.plugins,
-                key=lambda item: (item.tournament_year, item.description),
-            )
-            if plugin.sport_id.casefold() == sport.casefold()
-            and (self.plugin_available is None or self.plugin_available(plugin))
-        )
+    def years(self, sport: str) -> tuple[int, ...]:
+        return self.available_tournament_years(sport)
 
     def run(self, sport: str, request: Mapping[str, object]) -> str:
         return self.run_counted(sport, request)[0]
@@ -121,19 +89,8 @@ class TournamentService:
         if not isinstance(year_value, int) or isinstance(year_value, bool):
             raise ValidationError("tournamentYear must be an integer")
         year = year_value
-        plugin = next(
-            (
-                item
-                for item in self.plugins
-                if item.sport_id.casefold() == sport.casefold()
-                and item.tournament_year == year
-            ),
-            None,
-        )
-        if plugin is None or (
-            self.plugin_available is not None and not self.plugin_available(plugin)
-        ):
-            raise ValidationError(f"no tournament plugin for year {year}")
+        if year not in self.available_tournament_years(sport):
+            raise ValidationError(f"no tournament season data for year {year}")
         if not isinstance(raw_ids, (list, tuple)) or not raw_ids:
             raise ValidationError("networkIds must be a non-empty list")
         model_ids = tuple(sorted({str(model_id) for model_id in raw_ids}))
@@ -213,6 +170,7 @@ class TournamentService:
             elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
             additional_context={"modelsUsed": valid_models},
         )
+        self.status.set_result(correlation_id, output)
         self.status.end_run(correlation_id, Outcome.COMPLETED)
         if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
             self._log_nfl_playoff_comparison(year, aggregated, valid_models)

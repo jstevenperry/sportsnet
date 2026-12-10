@@ -217,8 +217,7 @@ class FilesystemDatasetProvider:
             )
         elif key[0] == "nfl":
             paths = tuple(
-                directory / f"{year}-Team-{kind}.csv"
-                for kind in ("Offense", "Defense")
+                directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")
             )
         else:
             raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
@@ -240,17 +239,51 @@ class FilesystemDatasetProvider:
                 self._tournament_seasons.pop(key, None)
             return season
 
-    def nfl_tournament_available(self, year: int) -> bool:
-        schema = self.registry.get("nfl")
-        directory = self._sport_root(schema) / "data" / str(year)
-        self._assert_beneath_root(directory)
-        if any(
-            not (directory / f"{year}-Team-{kind}.csv").is_file()
-            for kind in ("Offense", "Defense")
-        ):
-            return False
-        self.load_tournament_season(schema.sport_id, year)
-        return True
+    def available_tournament_years(self, sport: str) -> tuple[int, ...]:
+        schema = self.registry.get(sport)
+        data_root = self._sport_root(schema) / "data"
+        self._assert_beneath_root(data_root)
+        if not data_root.is_dir():
+            return ()
+        years: list[int] = []
+        for entry in data_root.iterdir():
+            if not entry.is_dir() or not entry.name.isdecimal():
+                continue
+            year = int(entry.name)
+            paths = self._tournament_input_paths(schema, year)
+            if all(path.is_file() for path in paths):
+                years.append(year)
+        return tuple(sorted(years))
+
+    def _tournament_input_paths(
+        self, schema: SportSchema, year: int
+    ) -> tuple[Path, ...]:
+        sport_root = self._sport_root(schema)
+        directory = sport_root / "data" / str(year)
+        sport_name = schema.sport_id.casefold()
+        if sport_name == "ncaabb":
+            required: list[Path] = [
+                directory / name
+                for name in (
+                    "BasicSeasonData.csv",
+                    "OpponentSeasonData.csv",
+                    "AdvancedSeasonData.csv",
+                    "AdvancedOpponentSeasonData.csv",
+                )
+            ]
+            if self.require_ncaabb_alias_file:
+                required.append(sport_root / "data" / "SeasonData-Alias.csv")
+            return tuple(required)
+        if sport_name == "mlb":
+            return tuple(
+                directory / f"{year}-Team-{kind}.csv"
+                for kind in ("Batting", "Pitching", "Fielding")
+            )
+        if sport_name == "nfl":
+            return tuple(
+                directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")
+            )
+        raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
 
     def load_nfl_playoff_results(self, year: int) -> tuple[PlayoffGame, ...] | None:
         try:

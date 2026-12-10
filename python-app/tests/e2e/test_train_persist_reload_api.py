@@ -9,7 +9,7 @@ from sportsnet.api.sports import create_sport_router
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
 from sportsnet.domain.datasets import TrainingDataset
@@ -69,9 +69,7 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
         models=models,
         backend=backend,
         management=management,
-        plugins=(
-            TournamentPlugin("synthetic", 2022, "Synthetic ranking", "TEAM_RANKING"),
-        ),
+        available_tournament_years=lambda sport: (2022,),
     )
     dependencies = ApplicationDependencies(
         registry=registry,

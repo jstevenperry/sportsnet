@@ -22,6 +22,7 @@ export interface RunStatus {
   outcome: RunOutcome | null;
   savedNetworks: number | null;
   requestBody: Record<string, unknown> | null;
+  result: string | null;
 }
 
 export interface StatusResponse {

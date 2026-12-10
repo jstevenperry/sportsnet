@@ -17,7 +17,7 @@ from sportsnet.adapters.keras_backend import KerasBackend
 from sportsnet.adapters.model_repository import FilesystemModelRepository
 from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.domain.metrics import ClassificationMetrics
 from sportsnet.domain.models import ModelSpec, SeasonData
 from sportsnet.domain.preprocessing import Preprocessor
@@ -153,7 +153,7 @@ svc = TournamentService(
     models=repo,
     backend=backend,
     management=ManagementService(SQLiteEventStore(tmp / "e.sqlite")),
-    plugins=(TournamentPlugin("synthetic", 2024, "t", "TEAM_RANKING"),),
+    available_tournament_years=lambda sport: (2024,),
 )
 
 

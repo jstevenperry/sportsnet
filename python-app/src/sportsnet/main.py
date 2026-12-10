@@ -28,7 +28,7 @@ from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.management import ManagementService
-from sportsnet.application.tournament import TournamentPlugin, TournamentService
+from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
 from sportsnet.domain.errors import ConflictError, RepositoryError
@@ -124,7 +124,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type"],
     )
     app.add_middleware(
@@ -141,6 +141,11 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     def status() -> dict[str, object]:
         service = dependencies.status or process_status()
         return service.snapshot().to_dict()
+
+    @app.delete("/status/runs/{correlation_id}", status_code=204)
+    def dismiss_run(correlation_id: str) -> None:
+        service = dependencies.status or process_status()
+        service.dismiss_run(correlation_id)
 
     @app.post("/status/shutdown", status_code=202)
     def shutdown(background: BackgroundTasks) -> dict[str, str]:
@@ -207,28 +212,9 @@ def create_application() -> FastAPI:
         backend=backend,
         management=management,
         status=status,
-        plugins=(
-            TournamentPlugin("NCAABB", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("NCAABB", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("NCAABB", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2021, "2021 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2022, "2022 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("mlb", 2023, "2023 (TEAM_RANKING)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2009, "2009-10 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2020, "2020-21 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2021, "2021-22 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2022, "2022-23 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2023, "2023-24 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2024, "2024-25 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2025, "2025-26 (Ranking)", "TEAM_RANKING"),
-            TournamentPlugin("nfl", 2026, "2026-27 (Ranking)", "TEAM_RANKING"),
-        ),
+        available_tournament_years=provider.available_tournament_years,
         distance_factor=settings.tournament_distance_factor,
         nfl_playoff_results=provider.load_nfl_playoff_results,
-        plugin_available=lambda plugin: (
-            plugin.sport_id.casefold() != "nfl"
-            or provider.nfl_tournament_available(plugin.tournament_year)
-        ),
     )
     evaluation = EvaluationService(
         registry=registry,

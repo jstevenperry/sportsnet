@@ -157,7 +157,6 @@ class BatchRequestDto(TrainingRequestDto):
 class SimulationRequestDto(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
-    network_ids: list[UUID] = Field(alias="networkIds", min_length=1)
     tournament_year: int = Field(alias="tournamentYear")
 
 
@@ -276,7 +275,7 @@ def create_sport_router(
     @router.get(
         "/tournamentYears", dependencies=[Depends(unknown_query_parameters(set()))]
     )
-    def tournament_years() -> tuple[Mapping[str, object], ...]:
+    def tournament_years() -> tuple[int, ...]:
         if dependencies.tournaments is None:
             return ()
         return dependencies.tournaments.years(sport_id)
@@ -297,10 +296,14 @@ def create_sport_router(
     def simulate(body: SimulationRequestDto, response: Response) -> str:
         if dependencies.tournaments is None:
             raise NotFoundError("tournament service is not configured")
+        network_ids = [
+            str(network["networkId"])
+            for network in dependencies.models.list_networks(sport_id)
+        ]
         output, networks_used = dependencies.tournaments.run_counted(
             sport_id,
             {
-                "networkIds": [str(item) for item in body.network_ids],
+                "networkIds": network_ids,
                 "tournamentYear": body.tournament_year,
             },
         )

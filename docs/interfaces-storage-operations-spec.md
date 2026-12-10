@@ -34,7 +34,7 @@ expose stack traces or backend internals.
 | `POST /ncaabb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Run one training request synchronously. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report (§1.5 below), so every run reports its metrics, and retain no model. Invalid parameters are `400`; backend/repository failure is `500`. Do not report a model success when training failed. |
 | `POST /ncaabb/networks/batch` | Network descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor containing `batchTrainingRunId` | Assign the correlation/job ID before queuing work. The response MUST NOT race generation of the ID. Progress and terminal state are discoverable through `GET /status` (§1.8). |
 | `POST /ncaabb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking or bracket CSV/text body with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Reject absent year, unknown plugin year, malformed IDs, and invalid simulation requests. Emit start/end/exception events. |
-| `GET /ncaabb/tournamentYears` | None | `200`, array of `{ tournamentYear, pluginDescription, outputType }` | Include only registered/enabled plugins, with output type (`BRACKET` or `TEAM_RANKING`). |
+| `GET /ncaabb/tournamentYears` | None | `200`, array of integer years | Return each year that has complete season data under `SPORTSNET_RESOURCE_ROOT`. |
 | `GET /ncaabb/trainingYears` | None | `200`, integer array | Return years declared by the NCAA participant manifest that have usable labels and matching season inputs. |
 | `GET /ncaabb/evaluate/networks/{networkId}/{evaluationYear}` | UUID and integer year | `200`, evaluated descriptor | Evaluate persisted or otherwise accessible model on the requested year, using the model's training-fitted preprocessor. Unknown model/year is `404`/`400`; invalid evaluation is an explicit error. |
 
@@ -68,7 +68,7 @@ the NCAA evaluation route.
 | `GET /mlb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository; unknown ID is empty optional with `200`. |
 | `POST /mlb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Train one model using MLB features and six declared outputs. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report and retain no model. |
 | `POST /mlb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, plugin-produced text with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Supported plugin years are 2009 and 2023; output type is `TEAM_RANKING`. |
-| `GET /mlb/tournamentYears` | None | `200`, plugin descriptor array | Return registered MLB plugins only. |
+| `GET /mlb/tournamentYears` | None | `200`, array of integer years | Return each year that has complete season data under `SPORTSNET_RESOURCE_ROOT`. |
 | `GET /mlb/trainingYears` | None | `200`, integer array | Return years declared by the MLB participant manifest that have usable labels and matching season inputs. |
 | `POST /mlb/networks/batch` | Descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor | Queue the batch and assign its correlation/job ID before work starts. |
 
@@ -91,7 +91,7 @@ HTTP route is required.
 | `POST /nfl/networks` | Network descriptor JSON | `200`, persisted descriptor or unsaved training report | Run training and evaluation with the shared threshold and reporting rules. |
 | `POST /nfl/networks/batch` | Descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor | Assign a correlation/job ID before queueing. |
 | `POST /nfl/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking CSV with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Use NFL ranking years and the shared ranking contract; reject invalid requests. |
-| `GET /nfl/tournamentYears` | None | `200`, plugin descriptor array | Expose only registered usable NFL rankings with `TEAM_RANKING` output. |
+| `GET /nfl/tournamentYears` | None | `200`, array of integer years | Return each year that has complete NFL season data under `SPORTSNET_RESOURCE_ROOT`. |
 | `GET /nfl/trainingYears` | None | `200`, integer array | Return usable NFL participant years with matching season data. |
 
 NFL accepts the same training descriptor shape and validation rules as the
@@ -285,7 +285,8 @@ the routes below.
 
 | Method and path | Request | Successful response | Required semantics |
 |---|---|---|---|
-| `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. |
+| `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. Simulation runs include their ranking text in `result`. |
+| `DELETE /status/runs/{correlationId}` | None | `204` | Remove a finished run and its `result` from memory. Return `409` while the run is active and `404` if no run has that correlation ID. |
 | `GET /{sport}/networks/metadata` | None | `200`, object with `fields` array | Return one object with a `fields` list. Declare before `/{sport}/networks/{networkId}`. |
 
 Status object fields (camelCase; times in epoch milliseconds):

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { RankingTable } from "@/components/RankingTable";
+import { dismissRun } from "@/lib/dismiss-client";
 import { startRun, type RunResult } from "@/lib/run-client";
 import type { FetchLike, RunStatus } from "@/lib/types";
 
@@ -17,7 +19,8 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
   return (
     <div className="run-list">
       {runs.map((run, index) => (
-        <dl key={`${run.correlationId ?? "run"}-${index}`} className="run">
+        <div key={`${run.correlationId ?? "run"}-${index}`} className="run-block">
+        <dl className="run">
           <div>
             <dt>Run type</dt>
             <dd>{run.runType ?? "—"}</dd>
@@ -95,11 +98,56 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 fetchImpl={fetchImpl}
               />
             )}
+          {run.state !== "RUNNING" &&
+            run.correlationId !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+              <DismissButton
+                baseUrl={baseUrl}
+                port={port}
+                correlationId={run.correlationId}
+                fetchImpl={fetchImpl}
+              />
+            )}
         </dl>
+          {run.runType === "SIMULATION" &&
+            run.state !== "RUNNING" &&
+            run.result &&
+            run.outcome === "COMPLETED" && <RankingTable text={run.result} />}
+        </div>
       ))}
     </div>
   );
 }
+
+interface DismissButtonProps {
+  baseUrl: string;
+  port: number;
+  correlationId: string;
+  fetchImpl?: FetchLike;
+}
+
+function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButtonProps) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onClick() {
+    setPending(true);
+    const outcome = await dismissRun(baseUrl, port, correlationId, fetchImpl);
+    setMessage(outcome.ok ? null : outcome.message);
+    setPending(false);
+  }
+
+  return (
+    <div className="dismiss-run">
+      <button type="button" onClick={onClick} disabled={pending}>
+        Dismiss
+      </button>
+      {message && <p role="alert">{message}</p>}
+    </div>
+  );
+}
+
 
 interface RunAgainButtonProps {
   baseUrl: string;
