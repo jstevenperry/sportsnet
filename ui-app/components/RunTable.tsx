@@ -72,7 +72,8 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               ) : (
                 "Unknown total"
               )}
-              {run.runType === "BATCH_TRAINING" && run.state === "RUNNING" && (
+              {(run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION") &&
+                run.state === "RUNNING" && (
                 <>
                   {" "}
                   (

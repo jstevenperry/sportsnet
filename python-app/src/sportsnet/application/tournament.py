@@ -22,6 +22,7 @@ from sportsnet.sports.registry import SportRegistry
 from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 logger = logging.getLogger(__name__)
+ETA_MIN_COMPLETED_MODELS = 10
 
 
 class TournamentData(Protocol):
@@ -121,8 +122,16 @@ class TournamentService:
             total = len(eligible_ids)
             loop_started = time.monotonic()
             for position, model_id in enumerate(eligible_ids, start=1):
+                completed = position - 1
+                eta_seconds = None
+                if completed > ETA_MIN_COMPLETED_MODELS:
+                    average = (time.monotonic() - loop_started) / completed
+                    eta_seconds = average * (total - completed)
                 self.status.set_activity(
-                    correlation_id, "scoring", Progress(position, total)
+                    correlation_id,
+                    "scoring",
+                    Progress(position, total),
+                    estimated_remaining_seconds=eta_seconds,
                 )
                 model_started = time.monotonic()
                 try:
