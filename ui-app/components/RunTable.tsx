@@ -70,7 +70,7 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   {run.progress.current} / {run.progress.total}
                 </>
               ) : (
-                "Unknown total"
+                "N/A"
               )}
               {(run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION") &&
                 run.state === "RUNNING" && (
@@ -117,6 +117,7 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 fetchImpl={fetchImpl}
               />
             )}
+        </dl>
           {run.state !== "RUNNING" &&
             run.correlationId !== null &&
             port !== undefined &&
@@ -128,7 +129,6 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 fetchImpl={fetchImpl}
               />
             )}
-        </dl>
           {run.runType === "SIMULATION" &&
             run.state !== "RUNNING" &&
             run.result &&
@@ -158,12 +158,31 @@ function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButto
   }
 
   return (
-    <div className="dismiss-run">
-      <button type="button" onClick={onClick} disabled={pending}>
-        Dismiss
+    <>
+      <button
+        type="button"
+        className="dismiss-icon"
+        onClick={onClick}
+        disabled={pending}
+        title="Dismiss this run"
+        aria-label="Dismiss this run"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />
+        </svg>
       </button>
       {message && <p role="alert">{message}</p>}
-    </div>
+    </>
   );
 }
 

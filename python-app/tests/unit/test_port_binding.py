@@ -43,6 +43,22 @@ def test_skips_occupied_ports_and_binds_next_free_port() -> None:
         occupied.close()
 
 
+def test_rebinds_lowest_port_after_server_side_close() -> None:
+    start, end = _free_port_range(2)
+    listener = _occupy(start)
+    client = socket.create_connection(("127.0.0.1", start))
+    accepted, _ = listener.accept()
+    accepted.close()
+    client.close()
+    listener.close()
+
+    sock = bind_first_free_port("127.0.0.1", start, end)
+    try:
+        assert sock.getsockname()[1] == start
+    finally:
+        sock.close()
+
+
 def test_range_end_is_inclusive() -> None:
     start, end = _free_port_range(2)
     first = _occupy(start)

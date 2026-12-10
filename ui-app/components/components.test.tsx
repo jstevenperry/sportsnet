@@ -85,10 +85,10 @@ describe("RunTable", () => {
     expect(screen.getByText("3 / 10")).toBeTruthy();
   });
 
-  it("shows 'Unknown total' when progress is null", () => {
+  it("shows N/A when progress is null", () => {
     render(<RunTable runs={[run({ progress: null })]} />);
 
-    expect(screen.getByText("Unknown total")).toBeTruthy();
+    expect(screen.getByText("N/A")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 

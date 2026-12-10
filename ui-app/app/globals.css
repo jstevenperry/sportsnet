@@ -50,8 +50,8 @@ body {
 }
 
 body {
-  line-height: 1.5;
-  font-size: 15px;
+  line-height: 1.4;
+  font-size: 14px;
 }
 
 main {
@@ -257,21 +257,25 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.run-block {
+  position: relative;
+}
+
 .run {
-  margin: 0 0 1rem;
-  padding: 0.9rem 1rem;
+  margin: 0 0 0.6rem;
+  padding: 0.5rem 2.5rem 0.5rem 0.75rem;
   background: var(--field-bg);
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
-  border-radius: 10px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
 
 .run > div {
   display: grid;
-  grid-template-columns: 9rem 1fr;
-  gap: 0.5rem;
-  padding: 0.3rem 0;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 0.4rem;
+  padding: 0.12rem 0;
   border-bottom: 1px dashed var(--border);
 }
 
@@ -281,16 +285,38 @@ button:disabled {
 
 .run dt {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-weight: 600;
-  padding-top: 0.15rem;
+  padding-top: 0.1rem;
+}
+
+.dismiss-icon {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dismiss-icon:hover:not(:disabled) {
+  color: #b91c1c;
+  border-color: var(--border);
 }
 
 .run-again {
   grid-column: 1 / -1;
-  margin-top: 0.5rem;
+  margin-top: 0.3rem;
 }
 
 .badge {
