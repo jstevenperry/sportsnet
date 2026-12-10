@@ -81,7 +81,7 @@ Test at minimum:
 - NFL ranking-only output, registered usable years, eligibility, scoring,
   aggregation, tie ordering, and CSV formatting;
 - NCAA tournament distance scoring, score aggregation, ranking order/ties, output
-  CSV header `Rank,Team Name,Tournament Score`, and eligibility filtering;
+  CSV header `Rank,Team Name,Tournament Score,Average Tournament Score`, and eligibility filtering;
 - management-event filter intersection, repeated-type set semantics,
   ordering, `mostRecentN`, correlation grouping, eligible metric denominators,
   status derivation, extrema/ties, and events without model descriptors.

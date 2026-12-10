@@ -113,7 +113,8 @@ def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -
     assert data.validated
     assert models.calls == 2
     assert result == (
-        'Rank,Team Name,Tournament Score\n1,"Beta, Club",4.0000\n2,Alpha,0.0000\n'
+        "Rank,Team Name,Tournament Score,Average Tournament Score\n"
+        '1,"Beta, Club",4.0000,2.0000\n2,Alpha,0.0000,0.0000\n'
     )
 
 
@@ -202,7 +203,8 @@ def test_tournament_skips_models_using_the_tournament_year(
     _, result = _run_with_years(tmp_path, {"bad": bad})
     # Only "ok" contributes: one model's score, not two.
     assert result == (
-        'Rank,Team Name,Tournament Score\n1,"Beta, Club",2.0000\n2,Alpha,0.0000\n'
+        "Rank,Team Name,Tournament Score,Average Tournament Score\n"
+        '1,"Beta, Club",2.0000,2.0000\n2,Alpha,0.0000,0.0000\n'
     )
 
 
@@ -264,12 +266,13 @@ def test_tournament_logs_one_drop_summary_before_progress(
             },
         )
     messages = [record.getMessage() for record in caplog.records]
-    assert len(messages) == 2
+    assert len(messages) == 3
     assert messages[0] == (
         "Simulation 2024: 1 of 6 requested networks are eligible; 5 dropped"
     )
     assert "network 1 of 1 (good) used" in messages[1]
     assert "estimated remaining 00:00:00" in messages[1]
+    assert messages[2] == "Simulation 2024 ranking: 1 networks used for 2 teams"
     assert models.calls == 1
     events = service.management.search(event_types=(ManagementEventType.EXCEPTION,))
     assert {event.additional_context["networkId"] for event in events} == {

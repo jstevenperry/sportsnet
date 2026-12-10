@@ -16,7 +16,7 @@ class TrainingDataset:
 
 def smooth_dataset(schema: SportSchema, dataset: TrainingDataset) -> TrainingDataset:
     if schema.smoothing_multiplicities is None:
-        raise ValidationError(f"smoothing is not configured for {schema.sport_id}")
+        return dataset
     if len(dataset.features) != len(dataset.labels):
         raise ValidationError("dataset features and labels must have equal lengths")
     multiplicities = dict(

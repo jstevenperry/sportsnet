@@ -115,6 +115,17 @@ def confusion_matrix_csv(metrics: ClassificationMetrics, classes: Sequence[int])
     return "\n".join(rows) + "\n"
 
 
+def format_metrics(
+    label: str, metrics: ClassificationMetrics, classes: Sequence[int]
+) -> str:
+    return (
+        f"{label}: error={1 - metrics.recall:.6f} accuracy={metrics.accuracy:.6f} "
+        f"precision={metrics.precision:.6f} recall={metrics.recall:.6f} "
+        f"f1={metrics.f1:.6f} composite_percent={metrics.composite * 100:.6f}\n"
+        f"{label} confusion matrix:\n{confusion_matrix_table(metrics, classes)}"
+    )
+
+
 def confusion_matrix_table(
     metrics: ClassificationMetrics, classes: Sequence[int]
 ) -> str:

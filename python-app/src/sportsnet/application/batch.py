@@ -20,7 +20,7 @@ from sportsnet.application.training import (
 )
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
 from sportsnet.domain.events import ManagementEventType
-from sportsnet.domain.metrics import ClassificationMetrics, confusion_matrix_table
+from sportsnet.domain.metrics import format_metrics
 from sportsnet.status import Outcome, Progress, RunType, StatusService
 
 logger = logging.getLogger(__name__)
@@ -551,17 +551,6 @@ def _format_extreme(value: float | None, network_id: str | None) -> str:
     return f"{_format_accuracy(value)} (network {network_id})"
 
 
-def _format_metrics(
-    label: str, metrics: ClassificationMetrics, classes: tuple[int, ...]
-) -> str:
-    return (
-        f"{label}: error={1 - metrics.recall:.6f} accuracy={metrics.accuracy:.6f} "
-        f"precision={metrics.precision:.6f} recall={metrics.recall:.6f} "
-        f"f1={metrics.f1:.6f} composite_percent={metrics.composite * 100:.6f}\n"
-        f"{label} confusion matrix:\n{confusion_matrix_table(metrics, classes)}"
-    )
-
-
 def _iteration_metrics(outcome: TrainingOutcome, request: TrainingRequest) -> str:
     if outcome.stop_reason == "maximum_epochs_reached":
         decision = (
@@ -594,7 +583,7 @@ def _iteration_metrics(outcome: TrainingOutcome, request: TrainingRequest) -> st
             (
                 f"Training loss={outcome.training_loss:.6f} "
                 f"max_network_error={request.max_network_error:.6f}",
-                _format_metrics("Training", outcome.training_metrics, outcome.classes),
+                format_metrics("Training", outcome.training_metrics, outcome.classes),
                 "Evaluation: not run.",
             )
         )
@@ -603,7 +592,7 @@ def _iteration_metrics(outcome: TrainingOutcome, request: TrainingRequest) -> st
             (
                 f"Evaluation accuracy_percent={outcome.metrics.accuracy * 100:.6f} "
                 f"performance_threshold={request.performance_threshold:.6f}",
-                _format_metrics("Evaluation", outcome.metrics, outcome.classes),
+                format_metrics("Evaluation", outcome.metrics, outcome.classes),
             )
         )
     return "\n".join(lines)

@@ -109,7 +109,7 @@ def main() -> int:
             content_type = response.headers.get("Content-Type", "")
             networks_used = response.headers.get("X-Networks-Used", "")
         if not content_type.startswith("text/plain") or not result.startswith(
-            "Rank,Team Name,Tournament Score\n"
+            "Rank,Team Name,Tournament Score,Average Tournament Score\n"
         ):
             print(
                 "Unexpected simulation response; expected a ranking CSV.",

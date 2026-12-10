@@ -194,8 +194,9 @@ The server works through these steps:
    rank the teams identically; only the reported number differs. Networks that
    were skipped contribute nothing.
 4. **Render.** The plugin formats the result. The NCAA 2024 plugin returns a
-   CSV ranking with the header `Rank,Team Name,Tournament Score`, highest score
-   first.
+   CSV ranking with the header `Rank,Team Name,Tournament Score,Average Tournament Score`, highest score
+   first. The average is the team's tournament score divided by the number of
+   networks used.
 
 For NFL simulations, the server also compares the rankings with historical
 playoff results when `<resource_root>/NFL/data/<season>/playoff_results.csv`

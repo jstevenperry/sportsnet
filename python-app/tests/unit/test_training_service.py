@@ -377,12 +377,12 @@ def test_evaluation_data_is_scored_exactly_once_after_error_target_is_reached(
     assert backend.train_calls == outcome.epochs == 1
     assert backend.predicted_sizes == [_TRAIN_ROWS, _EVAL_ROWS]
     (summary,) = _summaries(caplog.records)
-    assert "Evaluation: error=0.5000 accuracy=0.5000" in summary
-    assert "accuracy_percent=50.0000 performance_threshold=0.0000" in summary
-    assert "qualifies_for_persistence=True" in summary
+    assert "Evaluation: error=0.500000 accuracy=0.500000" in summary
+    assert "accuracy_percent=50.000000 performance_threshold=0.000000" in summary
+    assert "qualifies_for_persistence" not in summary
     assert "Evaluation confusion matrix:" in summary
-    assert "Training:" not in summary
-    assert "Training confusion matrix:" not in summary
+    assert "Training: error=" in summary
+    assert "Training confusion matrix:" in summary
     assert outcome.status == "persisted"
     assert outcome.metrics is not None
     assert models.saved == 1
@@ -397,7 +397,7 @@ def test_evaluation_below_performance_threshold_discards_the_model(
             _split_request(max_epochs=50, performance_threshold=100)
         )
     (summary,) = _summaries(caplog.records)
-    assert "qualifies_for_persistence=False" in summary
+    assert "accuracy_percent=" in summary
     assert backend.predicted_sizes.count(_EVAL_ROWS) == 1
     assert outcome.status == "completed_below_threshold"
     assert outcome.metrics is not None
@@ -550,7 +550,7 @@ def test_info_logs_summary_when_training_error_target_is_not_reached(
     (summary,) = _summaries(caplog.records)
     assert f"model_id={outcome.model_id}" in summary
     assert "epoch=3/3" in summary
-    assert "Training: loss=0.250000 error=0.5000 accuracy=0.5000" in summary
+    assert "Training loss=0.250000 max_network_error=" in summary
     assert (
         "Training confusion matrix:\nActual \\ Predicted\n"
         "       | 0 | 1\n-------+---+--\n     0 | 1 | 0\n     1 | 1 | 0"
@@ -572,7 +572,7 @@ def test_info_logs_summary_with_evaluation_when_training_error_target_is_reached
     (summary,) = _summaries(caplog.records)
     assert "Evaluation: error=" in summary
     assert "Evaluation confusion matrix:" in summary
-    assert "Training confusion matrix:" not in summary
+    assert "Training confusion matrix:" in summary
     assert _progress(caplog.records) == []
 
 
@@ -584,7 +584,7 @@ def test_info_logs_one_completion_summary_with_metrics(
         service.train(_split_request(max_epochs=3))
     (summary,) = _summaries(caplog.records)
     assert "epoch=3/3" in summary
-    assert "Training: loss=0.250000 error=0.5000 accuracy=0.5000" in summary
+    assert "Training loss=0.250000 max_network_error=" in summary
     assert "Evaluation: not run" in summary
     assert (
         next(record for record in caplog.records if record.message == summary).levelno

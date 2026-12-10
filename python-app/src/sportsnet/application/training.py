@@ -26,9 +26,9 @@ from sportsnet.domain.layouts import resolve_layout
 from sportsnet.domain.metrics import (
     ClassificationMetrics,
     calculate_metrics,
-    confusion_matrix_table,
     early_stop_reached,
     evaluation_report_fields,
+    format_metrics,
     should_persist,
     training_report_fields,
 )
@@ -411,14 +411,11 @@ class TrainingService:
                 epochs=epochs,
                 max_epochs=request.max_epochs,
                 training_loss=epoch_result.loss,
-                training_error=training_error,
                 max_network_error=request.max_network_error,
-                stop_reason=stop_reason,
                 training_metrics=last_training_metrics,
                 evaluation_metrics=metrics,
                 classes=schema.output_classes,
                 performance_threshold=request.performance_threshold,
-                qualifies_for_persistence=should_save,
             )
         if last_training_metrics is None:
             raise ValidationError("training ended without training metrics")
@@ -492,10 +489,6 @@ class TrainingService:
 
     def _validate_request(self, request: TrainingRequest) -> SportSchema:
         schema = self.registry.get(request.sport_id)
-        if (
-            request.smooth_training_data or request.smooth_evaluation_data
-        ) and schema.smoothing_multiplicities is None:
-            raise ValidationError(f"smoothing is not configured for {schema.sport_id}")
         validate_year_splits(request.training_years, request.evaluation_years)
         if request.max_epochs <= 0 or request.max_epochs > 10_000:
             raise ValidationError("max epochs must be in [1, 10000]")
@@ -523,14 +516,11 @@ def _log_training_summary(
     epochs: int,
     max_epochs: int,
     training_loss: float,
-    training_error: float,
     max_network_error: float,
-    stop_reason: str,
     training_metrics: ClassificationMetrics | None,
     evaluation_metrics: ClassificationMetrics | None,
     classes: tuple[int, ...],
     performance_threshold: float,
-    qualifies_for_persistence: bool,
 ) -> None:
     if training_metrics is None:
         raise ValidationError("training ended without training metrics")
@@ -538,34 +528,21 @@ def _log_training_summary(
         f"Network training completed sport={sport} model_id={model_id} "
         f"correlation_id={correlation_id} epoch={epochs}/{max_epochs}",
     ]
-    if evaluation_metrics is None:
-        lines.extend(
-            (
-                f"Training: loss={training_loss:.6f} error={training_error:.4f} "
-                f"accuracy={training_metrics.accuracy:.4f} "
-                f"precision={training_metrics.precision:.4f} "
-                f"recall={training_metrics.recall:.4f} "
-                f"f1={training_metrics.f1:.4f} "
-                f"composite_percent={training_metrics.composite * 100:.4f}",
-                "Training confusion matrix:\n"
-                + confusion_matrix_table(training_metrics, classes),
-                "Evaluation: not run (training did not reach the error target)",
-            )
+    lines.extend(
+        (
+            f"Training loss={training_loss:.6f} "
+            f"max_network_error={max_network_error:.6f}",
+            format_metrics("Training", training_metrics, classes),
         )
+    )
+    if evaluation_metrics is None:
+        lines.append("Evaluation: not run.")
     else:
         lines.extend(
             (
-                f"Evaluation: error={1 - evaluation_metrics.recall:.4f} "
-                f"accuracy={evaluation_metrics.accuracy:.4f} "
-                f"precision={evaluation_metrics.precision:.4f} "
-                f"recall={evaluation_metrics.recall:.4f} "
-                f"f1={evaluation_metrics.f1:.4f} "
-                f"composite_percent={evaluation_metrics.composite * 100:.4f} "
-                f"accuracy_percent={evaluation_metrics.accuracy * 100:.4f} "
-                f"performance_threshold={performance_threshold:.4f} "
-                f"qualifies_for_persistence={qualifies_for_persistence}",
-                "Evaluation confusion matrix:\n"
-                + confusion_matrix_table(evaluation_metrics, classes),
+                f"Evaluation accuracy_percent={evaluation_metrics.accuracy * 100:.6f} "
+                f"performance_threshold={performance_threshold:.6f}",
+                format_metrics("Evaluation", evaluation_metrics, classes),
             )
         )
     logger.info("%s", "\n".join(lines))

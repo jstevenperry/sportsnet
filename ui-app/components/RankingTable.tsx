@@ -20,6 +20,7 @@ export function RankingTable({ text }: RankingTableProps) {
             <th>Rank</th>
             <th>Team Name</th>
             <th>Tournament Score</th>
+            <th>Average Tournament Score</th>
           </tr>
         </thead>
         <tbody>
@@ -28,6 +29,7 @@ export function RankingTable({ text }: RankingTableProps) {
               <td>{row.rank}</td>
               <td>{row.team}</td>
               <td>{row.score}</td>
+              <td>{row.averageScore}</td>
             </tr>
           ))}
         </tbody>

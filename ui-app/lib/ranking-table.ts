@@ -2,9 +2,10 @@ export interface RankingRow {
   rank: number;
   team: string;
   score: string;
+  averageScore: string;
 }
 
-const HEADER = ["Rank", "Team Name", "Tournament Score"];
+const HEADER = ["Rank", "Team Name", "Tournament Score", "Average Tournament Score"];
 
 export interface ParsedRanking {
   // Text that precedes the CSV header, such as the completion message.
@@ -24,8 +25,13 @@ export function parseRankingCsv(text: string): ParsedRanking | null {
   const rows: RankingRow[] = [];
   for (const line of lines.slice(headerIndex + 1)) {
     const cells = parseCsvLine(line);
-    if (cells.length !== 3 || !/^\d+$/.test(cells[0])) return null;
-    rows.push({ rank: Number(cells[0]), team: cells[1], score: cells[2] });
+    if (cells.length !== 4 || !/^\d+$/.test(cells[0])) return null;
+    rows.push({
+      rank: Number(cells[0]),
+      team: cells[1],
+      score: cells[2],
+      averageScore: cells[3],
+    });
   }
   const summary = lines.slice(0, headerIndex).join("\n") || null;
   return { summary, rows };

@@ -31,7 +31,7 @@ class AppSettings(BaseSettings):
     access_log_level: Literal["DEBUG", "INFO"] = "INFO"
     tournament_distance_factor: float = 0.0
     smooth_training_data: bool = False
-    smooth_evaluation_data: bool = False
+    smooth_evaluation_data: bool = True
 
     @field_validator("training_log_level", "access_log_level", mode="before")
     @classmethod
