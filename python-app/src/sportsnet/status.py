@@ -23,6 +23,7 @@ class RunType(Enum):
 class Outcome(Enum):
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 
 @dataclass(frozen=True)

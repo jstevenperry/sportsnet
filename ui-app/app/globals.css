@@ -314,6 +314,33 @@ button:disabled {
   border-color: var(--border);
 }
 
+.cancel-icon {
+  position: absolute;
+  top: 2.4rem;
+  right: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cancel-icon:hover:not(:disabled) {
+  color: #b45309;
+  border-color: var(--border);
+}
+
+.cancel-icon:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .run-again {
   grid-column: 1 / -1;
   margin-top: 0.3rem;
@@ -347,6 +374,11 @@ button:disabled {
 
 .badge-failed {
   background: #dc2626;
+  color: #ffffff;
+}
+
+.badge-cancelled {
+  background: #d97706;
   color: #ffffff;
 }
 

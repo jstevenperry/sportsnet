@@ -164,3 +164,12 @@ def test_dismiss_unknown_run_returns_404(tmp_path: Path) -> None:
     response = _client(tmp_path, StatusService()).delete("/status/runs/missing")
 
     assert response.status_code == 404
+
+
+def test_cancel_is_refused_when_no_batch_run_is_active(tmp_path: Path) -> None:
+    status = StatusService()
+    status.start_run(RunType.SIMULATION, "nfl", "sim-1")
+
+    response = _client(tmp_path, status).post("/status/runs/sim-1/cancel")
+
+    assert response.status_code == 409

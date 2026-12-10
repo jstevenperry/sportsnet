@@ -117,6 +117,15 @@ class BatchService:
         _, pending = wait(futures, timeout=timeout_seconds)
         return not pending
 
+    def cancel(self, run_id: str) -> bool:
+        """Request cancellation of an active run. Returns False if it is not active."""
+        with self._lock:
+            cancellation = self._active.get(run_id)
+        if cancellation is None:
+            return False
+        cancellation.set()
+        return True
+
     def _forget_future(self, future: Future[None]) -> None:
         with self._lock:
             self._futures.discard(future)
@@ -464,7 +473,9 @@ class BatchService:
                     self.status.end_run(
                         run_id,
                         Outcome.FAILED
-                        if failed or escaped or cancelled
+                        if failed or escaped
+                        else Outcome.CANCELLED
+                        if cancelled
                         else Outcome.COMPLETED,
                     )
 

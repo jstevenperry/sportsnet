@@ -394,4 +394,43 @@ describe("RunTable saved networks and run again", () => {
     const button = screen.getByRole("button", { name: "Run again" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("enables Cancel only for an active batch run", () => {
+    render(
+      <RunTable
+        runs={[batch({ state: "RUNNING" })]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    const cancel = screen.getByRole("button", { name: "Cancel current run" });
+    expect((cancel as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("disables Cancel for a single training run", () => {
+    render(
+      <RunTable
+        runs={[run({ state: "RUNNING", runType: "SINGLE_TRAINING" })]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    const cancel = screen.getByRole("button", { name: "Cancel current run" });
+    expect((cancel as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("disables Cancel for a completed batch run", () => {
+    render(
+      <RunTable
+        runs={[batch({ state: "IDLE" })]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    const cancel = screen.getByRole("button", { name: "Cancel current run" });
+    expect((cancel as HTMLButtonElement).disabled).toBe(true);
+  });
 });

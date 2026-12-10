@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RankingTable } from "@/components/RankingTable";
+import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
 import { startRun, type RunResult } from "@/lib/run-client";
 import type { FetchLike, RunStatus } from "@/lib/types";
@@ -129,6 +130,17 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 fetchImpl={fetchImpl}
               />
             )}
+          {run.correlationId !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+              <CancelButton
+                baseUrl={baseUrl}
+                port={port}
+                correlationId={run.correlationId}
+                enabled={run.state === "RUNNING" && run.runType === "BATCH_TRAINING"}
+                fetchImpl={fetchImpl}
+              />
+            )}
           {run.runType === "SIMULATION" &&
             run.state !== "RUNNING" &&
             run.result &&
@@ -186,6 +198,60 @@ function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButto
   );
 }
 
+
+interface CancelButtonProps {
+  baseUrl: string;
+  port: number;
+  correlationId: string;
+  enabled: boolean;
+  fetchImpl?: FetchLike;
+}
+
+function CancelButton({
+  baseUrl,
+  port,
+  correlationId,
+  enabled,
+  fetchImpl,
+}: CancelButtonProps) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onClick() {
+    setPending(true);
+    const outcome = await cancelRun(baseUrl, port, correlationId, fetchImpl);
+    setMessage(outcome.ok ? null : outcome.message);
+    setPending(false);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="cancel-icon"
+        onClick={onClick}
+        disabled={!enabled || pending}
+        title="Cancel current run"
+        aria-label="Cancel current run"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="6" y="6" width="12" height="12" rx="1" />
+        </svg>
+      </button>
+      {message && <p role="alert">{message}</p>}
+    </>
+  );
+}
 
 interface RunAgainButtonProps {
   baseUrl: string;

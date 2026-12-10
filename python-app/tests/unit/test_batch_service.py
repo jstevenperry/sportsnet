@@ -922,9 +922,7 @@ def test_cancelled_batch_reports_failed_outcome_to_status(tmp_path: Path) -> Non
     service._run("run", _request(), 2, cancellation)
     service.shutdown()
 
-    assert status.calls[-1] == ("end", Outcome.FAILED)
-
-
+    assert status.calls[-1] == ("end", Outcome.CANCELLED)
 def test_failed_batch_reports_failed_outcome_to_status(tmp_path: Path) -> None:
     class FailingTraining:
         def train(
@@ -943,3 +941,20 @@ def test_failed_batch_reports_failed_outcome_to_status(tmp_path: Path) -> None:
 
     assert status.calls[-1] == ("end", Outcome.FAILED)
     assert ("start", RunType.BATCH_TRAINING) in status.calls
+
+
+def test_cancel_signals_active_run_and_refuses_unknown_run(tmp_path: Path) -> None:
+    training = _BlockingTraining()
+    service = BatchService(
+        training=training,
+        management=ManagementService(SQLiteEventStore(tmp_path / "events.sqlite")),
+    )
+    accepted = service.submit(_request(), number_of_iterations=1)
+    assert training.started.wait(timeout=1)
+    run_id = str(accepted["batchTrainingRunId"])
+
+    assert service.cancel(run_id) is True
+    assert service.cancel("missing") is False
+
+    training.release.set()
+    assert service.shutdown()

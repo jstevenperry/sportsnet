@@ -147,6 +147,12 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         service = dependencies.status or process_status()
         service.dismiss_run(correlation_id)
 
+    @app.post("/status/runs/{correlation_id}/cancel", status_code=202)
+    def cancel_run(correlation_id: str) -> dict[str, str]:
+        if dependencies.batch is None or not dependencies.batch.cancel(correlation_id):
+            raise ConflictError("run is not an active batch training run")
+        return {"status": "cancelling"}
+
     @app.post("/status/shutdown", status_code=202)
     def shutdown(background: BackgroundTasks) -> dict[str, str]:
         service = dependencies.status or process_status()

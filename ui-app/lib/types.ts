@@ -2,7 +2,7 @@ export type RunState = "RUNNING" | "IDLE";
 
 export type RunType = "SINGLE_TRAINING" | "BATCH_TRAINING" | "SIMULATION";
 
-export type RunOutcome = "COMPLETED" | "FAILED";
+export type RunOutcome = "COMPLETED" | "FAILED" | "CANCELLED";
 
 export interface RunProgress {
   current: number;

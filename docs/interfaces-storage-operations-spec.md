@@ -287,6 +287,7 @@ the routes below.
 |---|---|---|---|
 | `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. Simulation runs include their ranking text in `result`. Batch training runs include `estimatedRemainingSeconds` (null until 10 iterations complete). |
 | `DELETE /status/runs/{correlationId}` | None | `204` | Remove a finished run and its `result` from memory. Return `409` while the run is active and `404` if no run has that correlation ID. |
+| `POST /status/runs/{correlationId}/cancel` | None | `202` | Request cancellation of an active batch training run. The run stops at the next safe boundary. Return `409` if the correlation ID is not an active batch training run. |
 | `GET /{sport}/networks/metadata` | None | `200`, object with `fields` array | Return one object with a `fields` list. Declare before `/{sport}/networks/{networkId}`. |
 
 Status object fields (camelCase; times in epoch milliseconds):
@@ -304,7 +305,7 @@ Run object fields:
 - `activity`: the current phase name.
 - `progress`: `{"current", "total", "percent"}`, or `null` when the total is
   unknown. `percent` is `current × 100 ÷ total`, rounded to two decimal places.
-- `outcome`: `COMPLETED`, `FAILED`, or `null` while running.
+- `outcome`: `COMPLETED`, `FAILED`, `CANCELLED`, or `null` while running.
 
 Status rules:
 
@@ -317,7 +318,8 @@ Status rules:
 - The sport is set when a run starts, from the request.
 - Run start, each activity change, and run end are reported by the code. Status
   MUST NOT be derived from logs or management events.
-- A cancelled batch run reports `FAILED`.
+- A cancelled batch run reports `CANCELLED`, unless an iteration also failed,
+  in which case it reports `FAILED`.
 
 Phases by run type:
 
