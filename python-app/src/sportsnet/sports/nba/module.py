@@ -48,7 +48,8 @@ FEATURE_NAMES = (
     + ADVANCED_FEATURE_NAMES
 )
 
-# Playoff victory counts map to labels 0-5. Simulation scores higher indexes as stronger.
+# Playoff victory counts map to labels 0-5.
+# Simulation scores higher indexes as stronger.
 NBA = SportSchema(
     sport_id="nba",
     display_name="National Basketball Association",

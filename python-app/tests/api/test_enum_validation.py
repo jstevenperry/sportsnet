@@ -5,9 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.main import create_app
 from sportsnet.sports.mlb.module import MLB
@@ -15,17 +13,14 @@ from sportsnet.sports.registry import SportRegistry
 
 
 def _client(tmp_path: Path) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
     dependencies = ApplicationDependencies(
         registry=SportRegistry((MLB,)),
-        management=ManagementService(store),
         training=SimpleNamespace(),
         models=SimpleNamespace(),
     )
     settings = AppSettings(
         _env_file=None,
         resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
         model_root=tmp_path / "models",
     )
     return TestClient(create_app(dependencies=dependencies, settings=settings))

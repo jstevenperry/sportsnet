@@ -4,9 +4,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.domain.errors import ValidationError
 from sportsnet.main import create_app
@@ -17,10 +15,8 @@ CORRELATION_ID = "corr-123"
 
 
 def _client(tmp_path: Path, models: object | None = None) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
     dependencies = ApplicationDependencies(
         registry=SportRegistry((MLB,)),
-        management=ManagementService(store),
         training=SimpleNamespace(),
         models=models or SimpleNamespace(),
         batch=None,
@@ -29,7 +25,6 @@ def _client(tmp_path: Path, models: object | None = None) -> TestClient:
     settings = AppSettings(
         _env_file=None,
         resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
         model_root=tmp_path / "models",
     )
     app = create_app(dependencies=dependencies, settings=settings)

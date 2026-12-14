@@ -15,7 +15,7 @@ from sportsnet.sports.nba.csv_repository import (
     load_nba_participants,
     load_nba_season,
 )
-from sportsnet.sports.nba.module import NBA, FEATURE_NAMES
+from sportsnet.sports.nba.module import FEATURE_NAMES, NBA
 
 
 def _write(path: Path, rows: list[list[str]]) -> None:

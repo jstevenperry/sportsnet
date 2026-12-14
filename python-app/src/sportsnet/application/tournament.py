@@ -12,9 +12,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from sportsnet.application.management import ManagementService
 from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
-from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -49,7 +47,6 @@ class TournamentService:
         data: TournamentData,
         models: TournamentModels,
         backend: TournamentBackend,
-        management: ManagementService,
         available_tournament_years: Callable[[str], tuple[int, ...]],
         distance_factor: float = 0.0,
         allow_evaluation_years_for_prediction: bool = False,
@@ -64,7 +61,6 @@ class TournamentService:
         self.data = data
         self.models = models
         self.backend = backend
-        self.management = management
         self.available_tournament_years = available_tournament_years
         self.nfl_playoff_results = nfl_playoff_results
         self.distance_factor = distance_factor
@@ -99,14 +95,7 @@ class TournamentService:
             raise ValidationError("network IDs must not be empty")
         schema = self.registry.get(sport)
         correlation_id = str(uuid.uuid4())
-        started = time.monotonic()
         self.status.start_run(RunType.SIMULATION, schema.sport_id, correlation_id)
-        self.management.create(
-            management_event_type=ManagementEventType.RUN_SIMULATION_START,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message=f"simulation started for {year}",
-        )
         try:
             # Validate all inputs before running model inference.
             season = self.data.load_tournament_season(schema.sport_id, year)
@@ -168,23 +157,7 @@ class TournamentService:
             )
         except Exception:
             self.status.end_run(correlation_id, Outcome.FAILED)
-            try:
-                self.management.create(
-                    management_event_type=ManagementEventType.EXCEPTION,
-                    sport=schema.sport_id,
-                    correlation_id=correlation_id,
-                    message=f"simulation failed for {year}",
-                )
-            finally:
-                raise
-        self.management.create(
-            management_event_type=ManagementEventType.RUN_SIMULATION_END,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message=f"simulation completed for {year}",
-            elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
-            additional_context={"modelsUsed": valid_models},
-        )
+            raise
         self.status.set_result(correlation_id, output)
         self.status.end_run(correlation_id, Outcome.COMPLETED)
         if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
@@ -325,13 +298,6 @@ class TournamentService:
         *,
         log: bool = True,
     ) -> None:
-        self.management.create(
-            management_event_type=ManagementEventType.EXCEPTION,
-            sport=sport,
-            correlation_id=correlation_id,
-            message="tournament model skipped",
-            additional_context={"networkId": model_id, "reason": reason},
-        )
         if log:
             logger.warning("Simulation skipping network %s: %s", model_id, reason)
 

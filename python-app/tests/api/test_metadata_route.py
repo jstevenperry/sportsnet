@@ -4,14 +4,12 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from sportsnet.adapters.keras_backend import _ACTIVATIONS, _INITIALIZERS
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.api.sports import (
     BatchRequestDto,
     SimulationRequestDto,
     TrainingRequestDto,
 )
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.main import create_app
 from sportsnet.sports.mlb.module import MLB
@@ -50,17 +48,14 @@ ALLOWED_CHOICES = {
 
 
 def _client(tmp_path: Path) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
     dependencies = ApplicationDependencies(
         registry=SportRegistry((MLB,)),
-        management=ManagementService(store),
         training=SimpleNamespace(),
         models=SimpleNamespace(),
     )
     settings = AppSettings(
         _env_file=None,
         resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
         model_root=tmp_path / "models",
     )
     app = create_app(dependencies=dependencies, settings=settings)

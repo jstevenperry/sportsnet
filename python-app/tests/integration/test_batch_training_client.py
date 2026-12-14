@@ -18,7 +18,7 @@ def server():
         requests: list[tuple[str, object]] = []
         submission_status = 202
         submission_body: object = {"batchTrainingRunId": RUN_ID}
-        events: object = []
+        status: object = {"runs": []}
 
         def log_message(self, format, *args):
             pass
@@ -30,7 +30,7 @@ def server():
 
         def do_GET(self):
             self.requests.append((self.path, None))
-            self._send(200, self.events)
+            self._send(200, self.status)
 
         def _send(self, status, body):
             content = json.dumps(body).encode()
@@ -109,24 +109,22 @@ def test_submission_error_is_reported(server) -> None:
 )
 def test_separate_port_applies_to_submission_and_monitoring(server, base_url) -> None:
     httpd, handler = server
-    handler.events = [
-        {
-            "eventId": "end",
-            "managementEventType": "TRAIN_NETWORK_BATCH_END",
-            "additionalContext": {
-                "failed": 0,
-                "cancelled": 0,
-                "persisted": 1,
-                "completedBelowThreshold": 0,
-            },
-        }
-    ]
+    handler.status = {
+        "runs": [
+            {
+                "correlationId": RUN_ID,
+                "state": "IDLE",
+                "outcome": "COMPLETED",
+                "savedNetworks": 1,
+            }
+        ]
+    }
     result = _run_client(
         httpd, "--base-url", base_url, "--port", str(httpd.server_address[1]), "--wait"
     )
     assert result.returncode == 0, result.stderr
     assert handler.requests[0][0] == "/ncaabb/networks/batch"
-    assert handler.requests[1][0].startswith("/management/searchEvents?")
+    assert handler.requests[1][0] == "/status"
 
 
 def test_separate_port_with_default_base_url(server) -> None:
@@ -173,29 +171,25 @@ def test_monitoring_timeout_is_reported(server) -> None:
     result = _run_client(httpd, "--wait", "--timeout", "0.2", "--poll-interval", "0.05")
     assert result.returncode == 1
     assert "Timed out waiting for batch" in result.stderr
-    assert any(
-        path.startswith("/management/searchEvents?") for path, _ in handler.requests
-    )
+    assert any(path == "/status" for path, _ in handler.requests)
 
 
-@pytest.mark.parametrize(("failed", "cancelled"), [(1, 0), (0, 1), (1, 1)])
-def test_batch_failure_reports_completion_counts(server, failed, cancelled) -> None:
+@pytest.mark.parametrize("outcome", ["FAILED", "CANCELLED"])
+def test_batch_failure_reports_outcome(server, outcome) -> None:
     httpd, handler = server
-    handler.events = [
-        {
-            "eventId": "end",
-            "managementEventType": "TRAIN_NETWORK_BATCH_END",
-            "additionalContext": {
-                "failed": failed,
-                "cancelled": cancelled,
-                "persisted": 2,
-                "completedBelowThreshold": 3,
-            },
-        }
-    ]
+    handler.status = {
+        "runs": [
+            {
+                "correlationId": RUN_ID,
+                "state": "IDLE",
+                "outcome": outcome,
+                "savedNetworks": 2,
+            }
+        ]
+    }
     result = _run_client(httpd, "--wait")
     assert result.returncode == 1
     assert RUN_ID in result.stderr
-    assert f"failed={failed}, cancelled={cancelled}" in result.stderr
-    assert "persisted=2, completedBelowThreshold=3" in result.stderr
+    assert f"outcome={outcome}" in result.stderr
+    assert "savedNetworks=2" in result.stderr
     assert "Check server logs" in result.stderr

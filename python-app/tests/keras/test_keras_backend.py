@@ -10,9 +10,7 @@ import numpy as np
 import pytest
 
 from sportsnet.adapters.keras_backend import KerasBackend, ModelSpec
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.batch import BatchService
-from sportsnet.application.management import ManagementService
 from sportsnet.application.training import TrainingRequest, TrainingService
 from sportsnet.domain.datasets import TrainingDataset
 from sportsnet.domain.errors import ValidationError
@@ -113,15 +111,13 @@ def test_batch_releases_keras_models_between_iterations(tmp_path: Path) -> None:
         training_years=(2020, 2021),
     )
     backend = TrackingBackend()
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
     training = TrainingService(
         registry=SportRegistry((schema,)),
         data=Data(),
         backend=backend,
         models=Models(),
-        management=management,
     )
-    batch = BatchService(training=training, management=management)
+    batch = BatchService(training=training)
     request = TrainingRequest(
         sport_id="synthetic",
         training_years=(2020,),

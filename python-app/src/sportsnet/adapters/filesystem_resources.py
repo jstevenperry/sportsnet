@@ -16,11 +16,6 @@ from sportsnet.sports.mlb.csv_repository import (
     load_mlb_participants,
     load_mlb_season,
 )
-from sportsnet.sports.ncaabb.csv_repository import (
-    load_aliases,
-    load_ncaabb_participants,
-    load_ncaabb_season,
-)
 from sportsnet.sports.nba.csv_repository import (
     ADVANCED_STATS_FILE,
     OPPONENT_STATS_FILE,
@@ -28,6 +23,11 @@ from sportsnet.sports.nba.csv_repository import (
     TEAM_STATS_FILE,
     load_nba_participants,
     load_nba_season,
+)
+from sportsnet.sports.ncaabb.csv_repository import (
+    load_aliases,
+    load_ncaabb_participants,
+    load_ncaabb_season,
 )
 from sportsnet.sports.nfl.csv_repository import (
     load_nfl_participants,

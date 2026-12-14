@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from sportsnet.application.management import ManagementService
 from sportsnet.application.training import (
     ModelRepository,
     TrainingRequest,
@@ -59,7 +58,6 @@ class EvaluationRunner(Protocol):
 @dataclass(frozen=True, slots=True)
 class ApplicationDependencies:
     registry: SportRegistry
-    management: ManagementService
     training: TrainingService
     models: ApiModelRepository
     batch: BatchRunner | None = None

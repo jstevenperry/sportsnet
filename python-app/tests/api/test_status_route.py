@@ -3,9 +3,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.main import create_app
 from sportsnet.sports.registry import SportRegistry
@@ -29,19 +27,13 @@ RUN_KEYS = {
 
 
 def _client(tmp_path: Path, status: StatusService) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
     dependencies = ApplicationDependencies(
         registry=SportRegistry(()),
-        management=ManagementService(store),
         training=SimpleNamespace(),
         models=SimpleNamespace(),
         status=status,
     )
-    settings = AppSettings(
-        _env_file=None,
-        resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
-    )
+    settings = AppSettings(_env_file=None, resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 

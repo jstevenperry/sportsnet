@@ -4,11 +4,9 @@ from fastapi.testclient import TestClient
 
 from sportsnet.adapters.keras_backend import KerasBackend
 from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.api.sports import create_sport_router
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
-from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
@@ -45,41 +43,35 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
     registry = SportRegistry((schema,))
     backend = KerasBackend(deterministic=True)
     model_root = tmp_path / "Networks"
-    event_path = tmp_path / "events.sqlite"
     models = FilesystemModelRepository(model_root, backend)
-    management = ManagementService(SQLiteEventStore(event_path))
     data = _SyntheticData()
     training = TrainingService(
         registry=registry,
         data=data,
         backend=backend,
         models=models,
-        management=management,
     )
     evaluation = EvaluationService(
         registry=registry,
         data=data,
         models=models,
         backend=backend,
-        management=management,
     )
     tournaments = TournamentService(
         registry=registry,
         data=data,
         models=models,
         backend=backend,
-        management=management,
         available_tournament_years=lambda sport: (2022,),
     )
     dependencies = ApplicationDependencies(
         registry=registry,
-        management=management,
         training=training,
         models=models,
         evaluation=evaluation,
         tournaments=tournaments,
     )
-    settings = AppSettings(resource_root=tmp_path, event_database=event_path)
+    settings = AppSettings(resource_root=tmp_path)
     app = create_app(settings, dependencies)
     app.include_router(create_sport_router("synthetic", dependencies, settings))
     client = TestClient(app)
@@ -115,20 +107,17 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
     model_id = network["networkId"]
 
     restarted_models = FilesystemModelRepository(model_root, KerasBackend())
-    restarted_management = ManagementService(SQLiteEventStore(event_path))
     loaded = restarted_models.load(model_id, "synthetic", schema)
     predictions = KerasBackend().predict_scores(
         loaded.model, loaded.preprocessor.transform([[0.5, 0.5]])
     )
     assert predictions.shape == (1, 2)
     assert restarted_models.get_network(model_id, "synthetic") is not None
-    assert len(restarted_management.list_all()) == 0
     restarted_evaluation = EvaluationService(
         registry=registry,
         data=data,
         models=restarted_models,
         backend=KerasBackend(),
-        management=restarted_management,
     )
     result = restarted_evaluation.evaluate("synthetic", model_id, 2021)
     assert result["networkSaved"] is True

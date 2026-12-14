@@ -21,7 +21,9 @@ ADVANCED_STATS_FILE = "Advanced-Stats.csv"
 PARTICIPANT_FILE = "Playoff-Participant-ALL.csv"
 
 # Column indexes in the Basketball Reference exports. Index 1 is the team name.
-_TEAM_STAT_COLUMNS = (0, 2, 3, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24)
+_TEAM_STAT_COLUMNS = (
+    0, 2, 3, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24
+)
 _ADVANCED_STAT_COLUMNS = (2, 3, 4, 5, 6, 7, 8)
 _ADVANCED_SRS_COLUMN = 9
 _ADVANCED_WINS_COLUMN = 3

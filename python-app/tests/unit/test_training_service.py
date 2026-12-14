@@ -7,9 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.batch import BatchService
-from sportsnet.application.management import ManagementService
 from sportsnet.application.training import TrainingRequest, TrainingService
 from sportsnet.domain.datasets import TrainingDataset
 from sportsnet.domain.errors import ValidationError
@@ -74,13 +72,11 @@ def _service(
     )
     backend = _FakeBackend(perfect)
     models = _Models()
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
     service = TrainingService(
         registry=SportRegistry((schema,)),
         data=_Data(),
         backend=backend,
         models=models,
-        management=management,
         status=status,
     )
     return service, models, backend
@@ -427,7 +423,7 @@ def test_batch_reports_real_evaluation_metrics_when_performance_is_below_thresho
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     training, models, backend = _split_service(tmp_path, trains_well=True)
-    batch = BatchService(training=training, management=training.management)
+    batch = BatchService(training=training)
     batch._capacity.acquire()
     with caplog.at_level(logging.INFO):
         batch._run(
@@ -457,7 +453,7 @@ def test_batch_reports_accuracy_threshold_when_model_is_saved(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     training, models, _ = _split_service(tmp_path, trains_well=True)
-    batch = BatchService(training=training, management=training.management)
+    batch = BatchService(training=training)
     batch._capacity.acquire()
     with caplog.at_level(logging.INFO):
         batch._run(
@@ -483,7 +479,7 @@ def test_batch_debug_does_not_duplicate_completion_summary(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     training, _, _ = _split_service(tmp_path, trains_well=True)
-    batch = BatchService(training=training, management=training.management)
+    batch = BatchService(training=training)
     batch._capacity.acquire()
     with caplog.at_level(logging.DEBUG):
         batch._run("batch-id", _split_request(max_epochs=1), 1, Event())
@@ -517,7 +513,7 @@ def test_batch_reuses_datasets_and_releases_them_afterward(tmp_path: Path) -> No
 
     data = CountingData()
     training.data = data
-    batch = BatchService(training=training, management=training.management)
+    batch = BatchService(training=training)
     batch._capacity.acquire()
     batch._run("batch-id", _split_request(max_epochs=1), 3, Event())
     batch.shutdown()

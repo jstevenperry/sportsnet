@@ -7,11 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
-from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentService
 from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
-from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -74,34 +71,11 @@ def _service(tmp_path: Path, *, status: StatusService | None = None):
         data=data,
         models=models,
         backend=_Backend(),
-        management=_RecordingManagement(tmp_path / "events.sqlite"),
         available_tournament_years=lambda sport: (2024,),
         distance_factor=0,
         status=status,
     )
     return service, data, models
-
-
-class _RecordingManagement(ManagementService):
-    """Keeps created events in memory so tests can read them back."""
-
-    def __init__(self, database: Path) -> None:
-        super().__init__(SQLiteEventStore(database))
-        self.created: list = []
-
-    def create(self, **kwargs):
-        event = super().create(**kwargs)
-        self.created.append(event)
-        return event
-
-    def search(self, *, correlation_id=None, sport=None, event_types=(), **kwargs):
-        return tuple(
-            event
-            for event in self.created
-            if (correlation_id is None or event.correlation_id == correlation_id)
-            and (sport is None or event.sport == sport)
-            and (not event_types or event.management_event_type in event_types)
-        )
 
 
 def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -> None:
@@ -274,14 +248,6 @@ def test_tournament_logs_one_drop_summary_before_progress(
     assert "estimated remaining 00:00:00" in messages[1]
     assert messages[2] == "Simulation 2024 ranking: 1 networks used for 2 teams"
     assert models.calls == 1
-    events = service.management.search(event_types=(ManagementEventType.EXCEPTION,))
-    assert {event.additional_context["networkId"] for event in events} == {
-        "bad-train",
-        "bad-eval",
-        "wrong-sport",
-        "missing",
-        "corrupt",
-    }
 
 
 def test_tournament_logs_zero_drops(

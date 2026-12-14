@@ -3,9 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.evaluation import EvaluationService
-from sportsnet.application.management import ManagementService
 from sportsnet.domain.datasets import TrainingDataset
 from sportsnet.domain.preprocessing import Preprocessor
 from sportsnet.domain.schemas import SportSchema
@@ -49,7 +47,6 @@ def test_evaluation_uses_saved_preprocessor_and_does_not_mutate_report(
         data=_Data(),
         models=_Models(),
         backend=_Backend(),
-        management=ManagementService(SQLiteEventStore(tmp_path / "events.sqlite")),
     )
     result = service.evaluate("synthetic", "saved-id", 2021)
     assert result["networkAccuracy"] == 1.0
