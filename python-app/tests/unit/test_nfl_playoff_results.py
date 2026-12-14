@@ -103,7 +103,7 @@ def test_team_aliases_and_ranking_ties_match_csv(tmp_path: Path) -> None:
     assert results is not None
     names = {team for game in results for team in (game.winner, game.loser)}
     scores = dict.fromkeys(names, 1.0)
-    rows = list(csv.reader(io.StringIO(_ranking_csv(scores))))
+    rows = list(csv.reader(io.StringIO(_ranking_csv(scores, 1))))
     ranks = {row[1]: int(row[0]) for row in rows[1:]}
     comparison = _nfl_playoff_comparison(scores, results)
     expected = (

@@ -21,6 +21,14 @@ from sportsnet.sports.ncaabb.csv_repository import (
     load_ncaabb_participants,
     load_ncaabb_season,
 )
+from sportsnet.sports.nba.csv_repository import (
+    ADVANCED_STATS_FILE,
+    OPPONENT_STATS_FILE,
+    PARTICIPANT_FILE,
+    TEAM_STATS_FILE,
+    load_nba_participants,
+    load_nba_season,
+)
 from sportsnet.sports.nfl.csv_repository import (
     load_nfl_participants,
     load_nfl_season,
@@ -30,6 +38,7 @@ from sportsnet.sports.registry import SportRegistry
 
 _CFB_SEASON_FILES = ("Offense.csv", "Defense.csv", "SpecialTeams.csv")
 _CFB_PLAYOFF_FILE = "playoff_results.csv"
+_NBA_SEASON_FILES = (TEAM_STATS_FILE, OPPONENT_STATS_FILE, ADVANCED_STATS_FILE)
 
 
 class FilesystemDatasetProvider:
@@ -105,6 +114,11 @@ class FilesystemDatasetProvider:
                     *(directory / name for name in _CFB_SEASON_FILES),
                     directory / _CFB_PLAYOFF_FILE,
                 )
+            elif key[0] == "nba":
+                paths = (
+                    *(directory / name for name in _NBA_SEASON_FILES),
+                    directory / PARTICIPANT_FILE,
+                )
             elif key[0] == "nfl":
                 paths = (
                     directory / f"{year}-{year + 1}-tournament_result.csv",
@@ -151,6 +165,11 @@ class FilesystemDatasetProvider:
                 participants = load_cfb_participants(
                     directory / _CFB_PLAYOFF_FILE, year
                 )
+            elif key[0] == "nba":
+                season = load_nba_season(directory, year)
+                participants = load_nba_participants(
+                    directory / PARTICIPANT_FILE, year
+                )
             else:
                 season = load_nfl_season(directory, year)
                 participants = load_nfl_participants(
@@ -187,6 +206,8 @@ class FilesystemDatasetProvider:
                 )
             elif sport_name == "cfb":
                 required = (*_CFB_SEASON_FILES, _CFB_PLAYOFF_FILE)
+            elif sport_name == "nba":
+                required = (*_NBA_SEASON_FILES, PARTICIPANT_FILE)
             elif sport_name == "nfl":
                 required = (
                     f"{year}-Team-Offense.csv",
@@ -236,6 +257,8 @@ class FilesystemDatasetProvider:
             )
         elif key[0] == "cfb":
             paths = tuple(directory / name for name in _CFB_SEASON_FILES)
+        elif key[0] == "nba":
+            paths = tuple(directory / name for name in _NBA_SEASON_FILES)
         elif key[0] == "nfl":
             paths = tuple(
                 directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")
@@ -254,6 +277,8 @@ class FilesystemDatasetProvider:
                 season = load_mlb_season(directory, year)
             elif key[0] == "cfb":
                 season = load_cfb_season(directory, year)
+            elif key[0] == "nba":
+                season = load_nba_season(directory, year)
             else:
                 season = load_nfl_season(directory, year)
             if signature == _file_signature(paths):
@@ -304,6 +329,8 @@ class FilesystemDatasetProvider:
             )
         if sport_name == "cfb":
             return tuple(directory / name for name in _CFB_SEASON_FILES)
+        if sport_name == "nba":
+            return tuple(directory / name for name in _NBA_SEASON_FILES)
         if sport_name == "nfl":
             return tuple(
                 directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")

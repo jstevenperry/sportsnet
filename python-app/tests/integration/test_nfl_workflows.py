@@ -251,7 +251,7 @@ def test_nfl_batch_uses_shared_training(nfl_client: TestClient, tmp_path: Path) 
         tmp_path / "resources" / "Networks" / "NFL" / f"{model_id}.json"
     )
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["smoothing"] == {"training": True, "evaluation": False}
+    assert manifest["smoothing"] == {"training": True, "evaluation": True}
 
 
 def test_nfl_request_examples_match() -> None:

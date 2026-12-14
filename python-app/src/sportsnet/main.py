@@ -24,6 +24,7 @@ from sportsnet.api.common import install_error_handlers
 from sportsnet.api.management import create_management_router
 from sportsnet.api.mlb import create_sport_router as create_mlb_router
 from sportsnet.api.ncaabb import create_sport_router as create_ncaabb_router
+from sportsnet.api.nba import create_sport_router as create_nba_router
 from sportsnet.api.nfl import create_sport_router as create_nfl_router
 from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
@@ -37,6 +38,7 @@ from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.cfb.module import CFB
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
+from sportsnet.sports.nba.module import NBA
 from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
 from sportsnet.status import process_status
@@ -138,6 +140,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_mlb_router("mlb", dependencies, settings))
     app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_cfb_router("cfb", dependencies, settings))
+    app.include_router(create_nba_router("nba", dependencies, settings))
     app.include_router(create_management_router(dependencies))
 
     @app.get("/status")
@@ -189,7 +192,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
 def create_application() -> FastAPI:
     settings = AppSettings()
-    registry = SportRegistry((NCAABB, MLB, NFL, CFB))
+    registry = SportRegistry((NCAABB, MLB, NFL, CFB, NBA))
     backend = KerasBackend()
     status = process_status()
     models = FilesystemModelRepository(settings.model_root, backend)
