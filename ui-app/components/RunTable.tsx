@@ -20,14 +20,24 @@ function formatDuration(totalSeconds: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+function formatMetadataValue(value: unknown): string {
+  if (typeof value === "object" && value !== null) {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
   if (runs.length === 0) {
     return <p>No runs on this process.</p>;
   }
   const busy = runs.some((run) => run.state === "RUNNING");
+  const newestFirst = [...runs].sort(
+    (a, b) => (b.startedAtMillis ?? 0) - (a.startedAtMillis ?? 0),
+  );
   return (
     <div className="run-list">
-      {runs.map((run, index) => (
+      {newestFirst.map((run, index) => (
         <div key={`${run.correlationId ?? "run"}-${index}`} className="run-block">
         <dl className="run">
           <div>
@@ -98,6 +108,12 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               )}
             </dd>
           </div>
+          {run.endedAtMillis !== null && run.endedAtMillis !== undefined && (
+            <div>
+              <dt>Completed at</dt>
+              <dd>{new Date(run.endedAtMillis).toLocaleString()}</dd>
+            </div>
+          )}
           {run.savedNetworks !== null && (
             <div>
               <dt>Saved networks</dt>
@@ -119,6 +135,21 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               />
             )}
         </dl>
+          {run.runType === "BATCH_TRAINING" && run.requestBody !== null && (
+            <details className="run-metadata" open>
+              <summary>Batch request metadata</summary>
+              <dl className="metadata-grid" aria-label="Batch request metadata">
+                {Object.entries(run.requestBody).map(([key, value]) => (
+                  <div key={key} className="metadata-chip">
+                    <dt>{key}</dt>
+                    <dd>
+                      {formatMetadataValue(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
           {run.state !== "RUNNING" &&
             run.correlationId !== null &&
             port !== undefined &&

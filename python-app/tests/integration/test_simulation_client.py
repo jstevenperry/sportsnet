@@ -28,7 +28,10 @@ def server():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.requests.append((self.path, body))
-            content = b"Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
+            content = (
+                b"Rank,Team Name,Tournament Score,Average Tournament Score\n"
+                b"1,Alpha,1.0000,1.0000\n"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("X-Networks-Used", "1")
@@ -80,7 +83,10 @@ def test_simulation_posts_only_tournament_year(server) -> None:
     result = _run_client(httpd)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "Rank,Team Name,Tournament Score\n1,Alpha,1.0000\n"
+    assert result.stdout == (
+        "Rank,Team Name,Tournament Score,Average Tournament Score\n"
+        "1,Alpha,1.0000,1.0000\n"
+    )
     assert "using 1 trained networks" in result.stderr
     assert [path for path, _ in handler.requests] == [
         "/ncaabb/tournamentYears",

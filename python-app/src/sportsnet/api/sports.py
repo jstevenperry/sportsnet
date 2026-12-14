@@ -88,7 +88,7 @@ class TrainingRequestDto(BaseModel):
         default=11, alias="numberOfHiddenLayers"
     )
     max_epochs: int = Field(default=1000, alias="maxNumberOfTrainingEpochs", gt=0)
-    evaluation_interval: int = Field(default=10, alias="networkEvaluationIndex", gt=0)
+    evaluation_interval: int = Field(default=1, alias="networkEvaluationIndex", gt=0)
     reporting_interval: int | None = Field(
         default=None, alias="reportingInterval", gt=0
     )

@@ -159,7 +159,13 @@ class TournamentService:
             if valid_models == 0:
                 raise ValidationError("no valid persisted models remain for simulation")
             self.status.set_activity(correlation_id, "ranking")
-            output = _ranking_csv(aggregated)
+            output = _ranking_csv(aggregated, valid_models)
+            logger.info(
+                "Simulation %s ranking: %d networks used for %d teams",
+                year,
+                valid_models,
+                len(aggregated),
+            )
         except Exception:
             self.status.end_run(correlation_id, Outcome.FAILED)
             try:
@@ -389,15 +395,18 @@ def _validate_season(
     return dict(sorted(result.items()))
 
 
-def _ranking_csv(scores: Mapping[str, float]) -> str:
+def _ranking_csv(scores: Mapping[str, float], networks_used: int) -> str:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
-    writer.writerow(("Rank", "Team Name", "Tournament Score"))
+    writer.writerow(
+        ("Rank", "Team Name", "Tournament Score", "Average Tournament Score")
+    )
     ranked = _ranked_scores(scores)
     for rank, (team, score) in enumerate(ranked, start=1):
         if not np.isfinite(score):
             raise ValidationError(f"non-finite tournament score for {team}")
-        writer.writerow((rank, team, f"{score:.4f}"))
+        average = score / networks_used
+        writer.writerow((rank, team, f"{score:.4f}", f"{average:.4f}"))
     return stream.getvalue()
 
 

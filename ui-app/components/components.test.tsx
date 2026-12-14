@@ -341,6 +341,45 @@ describe("RunTable saved networks and run again", () => {
       ...overrides,
     });
 
+  it("shows the completed-at timestamp only for finished runs", () => {
+    const { rerender } = render(<RunTable runs={[run({ endedAtMillis: null })]} />);
+    expect(screen.queryByText("Completed at")).toBeNull();
+
+    const endedAt = 1_700_000_000_000;
+    rerender(<RunTable runs={[run({ state: "IDLE", endedAtMillis: endedAt })]} />);
+    expect(screen.getByText("Completed at")).toBeTruthy();
+    expect(screen.getByText(new Date(endedAt).toLocaleString())).toBeTruthy();
+  });
+
+  it("lists the most recently started run first", () => {
+    const { container } = render(
+      <RunTable
+        runs={[
+          run({ correlationId: "older", startedAtMillis: 100 }),
+          run({ correlationId: "newer", startedAtMillis: 200 }),
+        ]}
+      />,
+    );
+
+    const ids = Array.from(container.querySelectorAll(".id-cell")).map(
+      (cell) => cell.textContent,
+    );
+    expect(ids).toEqual(["newer", "older"]);
+  });
+
+  it("shows the batch request body as an expanded, read-only key/value list", () => {
+    render(<RunTable runs={[batch()]} />);
+
+    const list = screen.getByLabelText("Batch request metadata");
+    expect(list.tagName).toBe("DL");
+    expect(within(list).getByText("sport")).toBeTruthy();
+    expect(within(list).getByText("mlb")).toBeTruthy();
+    expect(within(list).getByText("numberOfBatchIterations")).toBeTruthy();
+    expect(within(list).getByText("3")).toBeTruthy();
+    expect(list.closest("details")?.open).toBe(true);
+    expect(list.querySelector("input, textarea")).toBeNull();
+  });
+
   it("shows the saved network count", () => {
     render(<RunTable runs={[batch()]} />);
 

@@ -108,7 +108,9 @@ def test_synthetic_training_persists_and_reloads_after_application_restart(
     assert response.status_code == 200
     assert network["networkSaved"] is True
     assert simulation.status_code == 200
-    assert simulation.text.startswith("Rank,Team Name,Tournament Score\n")
+    assert simulation.text.startswith(
+        "Rank,Team Name,Tournament Score,Average Tournament Score\n"
+    )
     assert "Alpha" in simulation.text and "Beta" in simulation.text
     model_id = network["networkId"]
 

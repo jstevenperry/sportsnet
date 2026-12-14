@@ -469,7 +469,8 @@ The label is separate from the 46 input values. The six output classes are
 ordered integer playoff-victory labels `0` through `5`; validate labels and
 the actual authorized participant data against that range.
 
-Smoothing is disabled by default. When explicitly enabled for an NFL dataset,
+Smoothing applies to evaluation data by default and is not applied to training
+data by default. When enabled for an NFL dataset,
 add one duplicate row for each participant with a label of at least 3.
 Training and evaluation smoothing are configured independently; record the
 choices in the manifest and preserve the original source records.
@@ -480,6 +481,49 @@ preprocessor, weighted class-index score, aggregation, tie ordering, and CSV
 format as the shared ranking contract. NFL does not require bracket templates
 or bracket output. A year is exposed only when registered and its required
 season data is usable.
+
+### 2.8 CFB data contract
+
+The CFB module reads three season files from the season year directory:
+`Offense.csv`, `Defense.csv`, and `SpecialTeams.csv`. The participant file is
+`playoff_results.csv` in the same directory. Season files have one group-label
+row, one header row, and data rows that start on the third row. The season
+year is the directory name. The season manifest and training manifest are both
+2010–2026. A year is usable for training or evaluation only when all four files
+are present and every participant has a matching season record.
+
+Columns are read by position. Team name is column 1 in each season file.
+Offense and Defense have 25 fields per row and Special Teams has 21. Columns
+0–2 (rank, school, games played) are not model inputs. Columns 3 onward are
+statistics. Blank numeric values are zero. Trailing columns beyond the
+documented width are ignored.
+
+The `cfb-season-v1` schema contains 62 inputs: 22 offense (`off` prefix),
+22 defense (`def` prefix), and 18 special-teams (`st` prefix). Feature names
+are declared in `sports/cfb/module.py`. The participant file is read with one
+header row. Only rows whose column 1 is `Final` are used. Column 2 is the
+playoff rank label and column 3 is the team name. All other columns are
+ignored. Each year must have exactly 25 Final rows. Ranks are integers from 1
+to 25. Tied ranks are allowed. A year with a tie may have no next rank value.
+
+Team names are trimmed. A trailing `(W-L)` record is removed. These aliases
+apply: `Texas Christian` to `TCU`, `BYU` to `Brigham Young`, and
+`Nevada-Las Vegas` to `UNLV`. Reject duplicate teams, missing season joins,
+and invalid numeric values.
+
+Only teams with a Final rank label are training rows. Teams without a label are
+excluded, not defaulted. Playoff ranks map to labels as follows: rank 1 to 5,
+rank 2 to 4, rank 3 to 3, ranks 4–6 to 2, ranks 7–12 to 1, and ranks 13–25 to
+0. The output classes are 0 through 5. Higher labels are stronger, so
+simulation scoring (higher index is stronger) ranks label 5 first.
+
+Smoothing multiplicities are (1, 1, 1, 2, 2, 2) for labels 0 through 5. Smoothing
+applies to evaluation data by default. Training smoothing is disabled by default.
+
+CFB supports training, evaluation, and tournament simulation with the shared
+ranking contract. A year may be used for training or simulation when its season
+data and participant file are usable. A network cannot use the same year for
+both training and evaluation.
 
 ## 3. Network definition and ML backend contract
 
@@ -857,14 +901,15 @@ order MUST NOT change the final aggregate beyond floating-point tolerance.
 Ranking mode returns a CSV/text table with header:
 
 ```text
-Rank,Team Name,Tournament Score
+Rank,Team Name,Tournament Score,Average Tournament Score
 ```
 
 Sort descending by aggregate score and assign ranks starting at one. Use a
-stable secondary key (canonical team name) for ties. Use a standards-compliant
-CSV writer so commas/quotes in names are escaped. The legacy implementation
-formats scores to four decimal places; preserve that format in the compatibility
-response.
+stable secondary key (canonical team name) for ties. Average Tournament Score
+is the aggregate score divided by the number of networks used. Use a
+standards-compliant CSV writer so commas/quotes in names are escaped. The legacy
+implementation formats scores to four decimal places; preserve that format in the
+compatibility response.
 
 The currently enabled 2024 plugin is a ranking plugin and displays
 `2024-25 (Ranking)`. It obtains NCAA season rows and produces team scores;
@@ -936,7 +981,7 @@ Legacy property names and defaults observed in
 | `simple.cache.ttl.minutes` | `1440` |
 | `user.defined.network.structure` | absent/empty |
 | `smooth.training.data` | `false` |
-| `smooth.evaluation.data` | `false` |
+| `smooth.evaluation.data` | `true` |
 | `allow.evaluation.years.for.prediction` | `false` |
 | `tournament.distance.factor` | `0` |
 | remote properties cache timeout | minimum `5000` ms; actual source-file default is external |

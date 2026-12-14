@@ -82,7 +82,9 @@ def test_nfl_train_persist_and_simulate(nfl_client: TestClient) -> None:
         json={"networkIds": [model_id], "tournamentYear": 2021},
     )
     assert response.status_code == 200, response.text
-    assert response.text.startswith("Rank,Team Name,Tournament Score\n")
+    assert response.text.startswith(
+        "Rank,Team Name,Tournament Score,Average Tournament Score\n"
+    )
     assert len(list(csv.reader(response.text.splitlines()))) == 7
 
 
@@ -149,7 +151,12 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
     assert response.status_code == 200, response.text
     assert response.headers["x-networks-used"] == "1"
     rows = list(csv.reader(response.text.splitlines()))
-    assert rows[0] == ["Rank", "Team Name", "Tournament Score"]
+    assert rows[0] == [
+        "Rank",
+        "Team Name",
+        "Tournament Score",
+        "Average Tournament Score",
+    ]
     assert len(rows) == 11
     messages = [record.getMessage() for record in caplog.records]
     if results_state == "valid":
@@ -346,14 +353,13 @@ def test_nfl_smoothing_settings_and_request_override(
     assert response.status_code == 200, response.text
     model_id = response.json()["networkId"]
     manifest = json.loads((root / "Networks" / "NFL" / f"{model_id}.json").read_text())
-    assert manifest["smoothing"] == {"training": False, "evaluation": False}
+    assert manifest["smoothing"] == {"training": False, "evaluation": True}
 
 
-def test_smoothing_without_sport_multiplicities_is_rejected(
+def test_smoothing_is_ignored_for_sport_without_multiplicities(
     nfl_client: TestClient,
 ) -> None:
     response = nfl_client.post(
         "/mlb/networks", json={**_request(), "smoothEvaluationData": True}
     )
-    assert response.status_code == 400
-    assert "smoothing is not configured for mlb" in response.text
+    assert "smoothing is not configured" not in response.text
