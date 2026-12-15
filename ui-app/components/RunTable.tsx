@@ -180,7 +180,10 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 baseUrl={baseUrl}
                 port={port}
                 correlationId={run.correlationId}
-                enabled={run.state === "RUNNING" && run.runType === "BATCH_TRAINING"}
+                enabled={
+                  run.state === "RUNNING" &&
+                  (run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION")
+                }
                 fetchImpl={fetchImpl}
               />
             )}

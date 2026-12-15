@@ -8,7 +8,12 @@ import numpy as np
 import pytest
 
 from sportsnet.application.tournament import TournamentService
-from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
+from sportsnet.domain.errors import (
+    NotFoundError,
+    RepositoryError,
+    SimulationCancelled,
+    ValidationError,
+)
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -417,3 +422,44 @@ def test_failed_simulation_reports_failed_outcome_to_status(tmp_path: Path) -> N
         service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
     assert status.calls[0] == ("start", RunType.SIMULATION, "synthetic")
     assert status.calls[-1] == ("end", Outcome.FAILED)
+
+
+class _CancelAfterFirstScore(_RecordingStatus):
+    """Requests cancellation while the first network is being scored."""
+
+    service: TournamentService | None = None
+
+    def set_activity(
+        self, correlation_id, activity, progress=None, estimated_remaining_seconds=None
+    ):
+        super().set_activity(
+            correlation_id,
+            activity,
+            progress,
+            estimated_remaining_seconds=estimated_remaining_seconds,
+        )
+        if activity == "scoring" and progress == Progress(1, 2):
+            assert self.service is not None
+            assert self.service.cancel(correlation_id)
+
+
+def test_simulation_cancelled_before_next_network_reports_cancelled(
+    tmp_path: Path,
+) -> None:
+    status = _CancelAfterFirstScore()
+    service, _, _ = _service(tmp_path, status=status)
+    status.service = service
+
+    with pytest.raises(SimulationCancelled):
+        service.run(
+            "synthetic",
+            {"networkIds": ["model-a", "model-b"], "tournamentYear": 2024},
+        )
+
+    assert ("activity", "scoring", Progress(2, 2)) not in status.calls
+    assert status.calls[-1] == ("end", Outcome.CANCELLED)
+
+
+def test_cancel_returns_false_for_inactive_simulation(tmp_path: Path) -> None:
+    service, _, _ = _service(tmp_path)
+    assert service.cancel("not-a-run") is False

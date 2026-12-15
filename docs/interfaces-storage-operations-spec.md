@@ -287,7 +287,7 @@ the routes below.
 |---|---|---|---|
 | `GET /status` | None | `200`, status object with `port` and `runs` | Return every run that this process has started, in start order. Simulation runs include their ranking text in `result`. Batch training runs include `estimatedRemainingSeconds` (null until 10 iterations complete). Every run includes `requestBody` (the request metadata, or null) and `dataLocations`. Batch and single training runs report the sport's root data directory holding season and tournament files. Simulation runs report the directory for the requested `tournamentYear`. Empty when no provider exposes one. |
 | `DELETE /status/runs/{correlationId}` | None | `204` | Remove a finished run and its `result` from memory. Return `409` while the run is active and `404` if no run has that correlation ID. |
-| `POST /status/runs/{correlationId}/cancel` | None | `202` | Request cancellation of an active batch training run. The run stops at the next safe boundary. Return `409` if the correlation ID is not an active batch training run. |
+| `POST /status/runs/{correlationId}/cancel` | None | `202` | Request cancellation of an active batch training run or simulation. A batch run stops at the next safe boundary. A simulation stops before scoring the next network, reports `CANCELLED`, and its request returns `409`. Return `409` if the correlation ID is not an active batch training run or simulation. |
 | `GET /{sport}/networks/metadata` | None | `200`, object with `fields` array | Return one object with a `fields` list. Declare before `/{sport}/networks/{networkId}`. |
 
 Status object fields (camelCase; times in epoch milliseconds):

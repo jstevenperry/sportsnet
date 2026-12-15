@@ -147,8 +147,14 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     @app.post("/status/runs/{correlation_id}/cancel", status_code=202)
     def cancel_run(correlation_id: str) -> dict[str, str]:
-        if dependencies.batch is None or not dependencies.batch.cancel(correlation_id):
-            raise ConflictError("run is not an active batch training run")
+        batch_cancelled = dependencies.batch is not None and dependencies.batch.cancel(
+            correlation_id
+        )
+        simulation_cancelled = dependencies.tournaments is not None and (
+            dependencies.tournaments.cancel(correlation_id)
+        )
+        if not (batch_cancelled or simulation_cancelled):
+            raise ConflictError("run is not an active batch training or simulation run")
         return {"status": "cancelling"}
 
     @app.post("/status/shutdown", status_code=202)

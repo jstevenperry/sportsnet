@@ -48,6 +48,8 @@ class TournamentRunner(Protocol):
         self, sport: str, request: Mapping[str, object]
     ) -> tuple[str, int]: ...
 
+    def cancel(self, run_id: str) -> bool: ...
+
 
 class EvaluationRunner(Protocol):
     def evaluate(

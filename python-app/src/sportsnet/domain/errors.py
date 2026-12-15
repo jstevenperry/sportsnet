@@ -41,3 +41,9 @@ class TrainingCancelled(SportsnetError):
     """A training request was cancelled at a safe epoch boundary."""
 
     code = "training_cancelled"
+
+
+class SimulationCancelled(SportsnetError):
+    """A simulation was cancelled between networks."""
+
+    code = "simulation_cancelled"

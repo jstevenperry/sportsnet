@@ -11,6 +11,7 @@ from sportsnet.domain.errors import (
     ConflictError,
     NotFoundError,
     RepositoryError,
+    SimulationCancelled,
     SportsnetError,
     ValidationError,
 )
@@ -63,6 +64,8 @@ def install_error_handlers(app: FastAPI) -> None:
         elif isinstance(error, NotFoundError):
             status = 404
         elif isinstance(error, ConflictError):
+            status = 409
+        elif isinstance(error, SimulationCancelled):
             status = 409
         elif isinstance(error, RepositoryError):
             status = 500

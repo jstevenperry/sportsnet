@@ -4,6 +4,7 @@ import csv
 import gc
 import io
 import logging
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -12,7 +13,12 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
+from sportsnet.domain.errors import (
+    NotFoundError,
+    RepositoryError,
+    SimulationCancelled,
+    ValidationError,
+)
 from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -67,9 +73,20 @@ class TournamentService:
         self.allow_evaluation_years_for_prediction = (
             allow_evaluation_years_for_prediction
         )
+        self._active: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
 
     def years(self, sport: str) -> tuple[int, ...]:
         return self.available_tournament_years(sport)
+
+    def cancel(self, run_id: str) -> bool:
+        """Request cancellation of an active simulation. Returns False if not active."""
+        with self._lock:
+            cancellation = self._active.get(run_id)
+        if cancellation is None:
+            return False
+        cancellation.set()
+        return True
 
     def run(self, sport: str, request: Mapping[str, object]) -> str:
         return self.run_counted(sport, request)[0]
@@ -95,6 +112,9 @@ class TournamentService:
             raise ValidationError("network IDs must not be empty")
         schema = self.registry.get(sport)
         correlation_id = str(uuid.uuid4())
+        cancellation = threading.Event()
+        with self._lock:
+            self._active[correlation_id] = cancellation
         self.status.start_run(
             RunType.SIMULATION,
             schema.sport_id,
@@ -120,6 +140,7 @@ class TournamentService:
             total = len(eligible_ids)
             loop_started = time.monotonic()
             for position, model_id in enumerate(eligible_ids, start=1):
+                _raise_if_cancelled(cancellation)
                 completed = position - 1
                 eta_seconds = None
                 if completed > ETA_MIN_COMPLETED_MODELS:
@@ -154,6 +175,7 @@ class TournamentService:
                     _format_duration(elapsed),
                     _format_duration(remaining),
                 )
+            _raise_if_cancelled(cancellation)
             if valid_models == 0:
                 raise ValidationError("no valid persisted models remain for simulation")
             self.status.set_activity(correlation_id, "ranking")
@@ -164,14 +186,24 @@ class TournamentService:
                 valid_models,
                 len(aggregated),
             )
+        except SimulationCancelled:
+            self._release(correlation_id)
+            self.status.end_run(correlation_id, Outcome.CANCELLED)
+            raise
         except Exception:
+            self._release(correlation_id)
             self.status.end_run(correlation_id, Outcome.FAILED)
             raise
+        self._release(correlation_id)
         self.status.set_result(correlation_id, output)
         self.status.end_run(correlation_id, Outcome.COMPLETED)
         if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
             self._log_nfl_playoff_comparison(year, aggregated, valid_models)
         return output, valid_models
+
+    def _release(self, correlation_id: str) -> None:
+        with self._lock:
+            self._active.pop(correlation_id, None)
 
     def _log_nfl_playoff_comparison(
         self, year: int, scores: Mapping[str, float], networks_used: int
@@ -317,6 +349,11 @@ def _season_locations(data: object, sport: str, year: int) -> tuple[str, ...]:
     if describe is None:
         return ()
     return (describe(sport, year),)
+
+
+def _raise_if_cancelled(cancellation: threading.Event) -> None:
+    if cancellation.is_set():
+        raise SimulationCancelled("simulation cancelled before the next network")
 
 
 def _format_duration(seconds: float) -> str:
