@@ -20,7 +20,7 @@ def _write_data(root: Path, year: int) -> None:
     directory = root / "NFL" / "data" / str(year)
     directory.mkdir(parents=True, exist_ok=True)
     for kind in ("Offense", "Defense"):
-        with (directory / f"{year}-Team-{kind}.csv").open(
+        with (directory / f"Team-{kind}.csv").open(
             "w", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -31,7 +31,7 @@ def _write_data(root: Path, year: int) -> None:
                 row[1] = f"Team {label}"
                 writer.writerow(row)
     if year <= 2022:
-        with (directory / f"{year}-{year + 1}-tournament_result.csv").open(
+        with (directory / "tournament_result.csv").open(
             "w", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -96,7 +96,7 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
 ) -> None:
     directory = tmp_path / "resources" / "NFL" / "data" / "2021"
     for kind in ("Offense", "Defense"):
-        with (directory / f"2021-Team-{kind}.csv").open(
+        with (directory / f"Team-{kind}.csv").open(
             "a", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -213,7 +213,7 @@ def test_nfl_tournament_years_follow_available_and_valid_files(
     nfl_client: TestClient, tmp_path: Path
 ) -> None:
     directory = tmp_path / "resources" / "NFL" / "data" / "2021"
-    defense = directory / "2021-Team-Defense.csv"
+    defense = directory / "Team-Defense.csv"
     defense.unlink()
     assert nfl_client.get("/nfl/tournamentYears").json() == [2019, 2020]
     _write_data(tmp_path / "resources", 2021)
@@ -281,7 +281,7 @@ def test_nfl_provider_reuses_and_invalidates_cached_seasons(
     season = provider.load_tournament_season("nfl", 2021)
     assert provider.load_tournament_season("nfl", 2021) is season
     assert calls == 2
-    path = tmp_path / "NFL" / "data" / "2021" / "2021-Team-Offense.csv"
+    path = tmp_path / "NFL" / "data" / "2021" / "Team-Offense.csv"
     with path.open("a", encoding="utf-8") as stream:
         stream.write("\n")
     assert provider.build("nfl", (2021,)) == first

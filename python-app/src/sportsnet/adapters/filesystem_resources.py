@@ -121,9 +121,9 @@ class FilesystemDatasetProvider:
                 )
             elif key[0] == "nfl":
                 paths = (
-                    directory / f"{year}-{year + 1}-tournament_result.csv",
-                    directory / f"{year}-Team-Offense.csv",
-                    directory / f"{year}-Team-Defense.csv",
+                    directory / "tournament_result.csv",
+                    directory / "Team-Offense.csv",
+                    directory / "Team-Defense.csv",
                 )
             else:
                 raise ValidationError(
@@ -173,7 +173,7 @@ class FilesystemDatasetProvider:
             else:
                 season = load_nfl_season(directory, year)
                 participants = load_nfl_participants(
-                    directory / f"{year}-{year + 1}-tournament_result.csv", year
+                    directory / "tournament_result.csv", year
                 )
             if signature == _file_signature(paths):
                 self._training_seasons[key] = (signature, season, participants)
@@ -210,9 +210,9 @@ class FilesystemDatasetProvider:
                 required = (*_NBA_SEASON_FILES, PARTICIPANT_FILE)
             elif sport_name == "nfl":
                 required = (
-                    f"{year}-Team-Offense.csv",
-                    f"{year}-Team-Defense.csv",
-                    f"{year}-{year + 1}-tournament_result.csv",
+                    "Team-Offense.csv",
+                    "Team-Defense.csv",
+                    "tournament_result.csv",
                 )
             else:
                 raise ValidationError(
@@ -261,7 +261,7 @@ class FilesystemDatasetProvider:
             paths = tuple(directory / name for name in _NBA_SEASON_FILES)
         elif key[0] == "nfl":
             paths = tuple(
-                directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")
+                directory / f"Team-{kind}.csv" for kind in ("Offense", "Defense")
             )
         else:
             raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
@@ -333,7 +333,7 @@ class FilesystemDatasetProvider:
             return tuple(directory / name for name in _NBA_SEASON_FILES)
         if sport_name == "nfl":
             return tuple(
-                directory / f"{year}-Team-{kind}.csv" for kind in ("Offense", "Defense")
+                directory / f"Team-{kind}.csv" for kind in ("Offense", "Defense")
             )
         raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")
 

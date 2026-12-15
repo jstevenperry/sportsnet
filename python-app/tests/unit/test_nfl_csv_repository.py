@@ -25,7 +25,7 @@ def row(team: str, offset: int = 0) -> list[str]:
 
 
 def season_file(directory: Path, kind: str, rows: list[list[str]]) -> Path:
-    path = directory / f"2022-Team-{kind}.csv"
+    path = directory / f"Team-{kind}.csv"
     write(path, [["any header"], ["another", "header"]] + rows)
     return path
 
@@ -38,7 +38,7 @@ def test_exact_mapping_aliases_headers_and_aggregate_exclusion(tmp_path: Path) -
         aggregate = row("League Average")
         aggregate[3] = "not numeric"
         season_file(tmp_path, kind, [aggregate, values])
-    path = tmp_path / "2022-2023-tournament_result.csv"
+    path = tmp_path / "tournament_result.csv"
     write(path, [["any"], [" Washington Commanders* ", "5"]])
     records = load_nfl_season(tmp_path, 2022)
     participants = load_nfl_participants(path, 2022)
@@ -84,7 +84,7 @@ def test_invalid_statistics_are_contextual(tmp_path: Path, value: str) -> None:
     offense[3] = value
     season_file(tmp_path, "Offense", [offense])
     with pytest.raises(
-        ValidationError, match=r"2022-Team-Offense.csv.*2022.*row 3.*column 4"
+        ValidationError, match=r"Team-Offense.csv.*2022.*row 3.*column 4"
     ):
         load_nfl_season(tmp_path, 2022)
 
@@ -163,7 +163,7 @@ def test_width_empty_team_missing_headers_and_missing_file(
     tmp_path: Path, target: str
 ) -> None:
     path = tmp_path / (
-        "2022-Team-Offense.csv" if target == "season" else "participants.csv"
+        "Team-Offense.csv" if target == "season" else "participants.csv"
     )
     load = (
         (lambda: load_nfl_season(tmp_path, 2022))
@@ -209,11 +209,11 @@ def test_blank_fields_are_not_a_blank_line(tmp_path: Path, target: str) -> None:
 
 
 def test_2023_season_and_missing_defense_file(tmp_path: Path) -> None:
-    path = tmp_path / "2023-Team-Offense.csv"
+    path = tmp_path / "Team-Offense.csv"
     write(path, [["a"], ["b"], row("Alpha")])
-    with pytest.raises(ValidationError, match=r"2023-Team-Defense.csv.*2023"):
+    with pytest.raises(ValidationError, match=r"Team-Defense.csv.*2023"):
         load_nfl_season(tmp_path, 2023)
-    write(tmp_path / "2023-Team-Defense.csv", [["a"], ["b"], row("Alpha")])
+    write(tmp_path / "Team-Defense.csv", [["a"], ["b"], row("Alpha")])
     assert load_nfl_season(tmp_path, 2023)["Alpha"].year == 2023
 
 
@@ -226,7 +226,7 @@ def test_error_row_number_after_blank_line_and_overflow(tmp_path: Path) -> None:
 
 
 def test_invalid_csv_reports_source_year_and_row(tmp_path: Path) -> None:
-    path = tmp_path / "2022-Team-Offense.csv"
+    path = tmp_path / "Team-Offense.csv"
     path.write_text('header\nheader\n"unterminated', encoding="utf-8")
     with pytest.raises(ValidationError, match=r"Offense.csv.*2022.*row 3.*CSV"):
         load_nfl_season(tmp_path, 2022)
