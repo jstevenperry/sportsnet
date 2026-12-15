@@ -73,7 +73,7 @@ def main() -> int:
         help="Server port; overrides any port in --base-url",
     )
     parser.add_argument(
-        "--sport", choices=("ncaabb", "mlb", "nfl", "cfb"), required=True
+        "--sport", choices=("ncaabb", "mlb", "nfl", "cfb", "nba"), required=True
     )
     parser.add_argument(
         "--json", action="store_true", help="Print the raw JSON response instead"
