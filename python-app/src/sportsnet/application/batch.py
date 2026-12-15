@@ -15,6 +15,7 @@ from sportsnet.application.training import (
     TrainingOutcome,
     TrainingRequest,
     TrainingService,
+    dataset_locations,
     random_seed,
 )
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
@@ -154,6 +155,9 @@ class BatchService:
             request.sport_id,
             run_id,
             request_body=request_body,
+            data_locations=dataset_locations(
+                getattr(self.training, "data", None), request.sport_id
+            ),
         )
         try:
             for iteration in range(1, iterations + 1):

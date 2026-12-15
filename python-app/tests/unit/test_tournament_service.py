@@ -370,9 +370,9 @@ class _RecordingStatus(StatusService):
         super().__init__()
         self.calls: list[tuple] = []
 
-    def start_run(self, run_type, sport, correlation_id):
+    def start_run(self, run_type, sport, correlation_id, **kwargs):
         self.calls.append(("start", run_type, sport))
-        super().start_run(run_type, sport, correlation_id)
+        super().start_run(run_type, sport, correlation_id, **kwargs)
 
     def set_activity(
         self, correlation_id, activity, progress=None, estimated_remaining_seconds=None

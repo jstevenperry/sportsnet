@@ -95,7 +95,16 @@ class TournamentService:
             raise ValidationError("network IDs must not be empty")
         schema = self.registry.get(sport)
         correlation_id = str(uuid.uuid4())
-        self.status.start_run(RunType.SIMULATION, schema.sport_id, correlation_id)
+        self.status.start_run(
+            RunType.SIMULATION,
+            schema.sport_id,
+            correlation_id,
+            request_body={
+                "tournamentYear": year,
+                "networkCount": len(model_ids),
+            },
+            data_locations=_season_locations(self.data, schema.sport_id, year),
+        )
         try:
             # Validate all inputs before running model inference.
             season = self.data.load_tournament_season(schema.sport_id, year)
@@ -300,6 +309,14 @@ class TournamentService:
     ) -> None:
         if log:
             logger.warning("Simulation skipping network %s: %s", model_id, reason)
+
+
+def _season_locations(data: object, sport: str, year: int) -> tuple[str, ...]:
+    """Return the directory holding the tournament year's season data, when exposed."""
+    describe = getattr(data, "season_directory", None)
+    if describe is None:
+        return ()
+    return (describe(sport, year),)
 
 
 def _format_duration(seconds: float) -> str:

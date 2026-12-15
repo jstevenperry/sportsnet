@@ -167,9 +167,7 @@ class FilesystemDatasetProvider:
                 )
             elif key[0] == "nba":
                 season = load_nba_season(directory, year)
-                participants = load_nba_participants(
-                    directory / PARTICIPANT_FILE, year
-                )
+                participants = load_nba_participants(directory / PARTICIPANT_FILE, year)
             else:
                 season = load_nfl_season(directory, year)
                 participants = load_nfl_participants(
@@ -225,6 +223,16 @@ class FilesystemDatasetProvider:
             self.build(schema.sport_id, (year,))
             available.append(year)
         return tuple(available)
+
+    def data_root(self, sport: str) -> str:
+        """Return the root directory holding the sport's season and tournament data."""
+        schema = self.registry.get(sport)
+        return str(self._sport_root(schema) / "data")
+
+    def season_directory(self, sport: str, year: int) -> str:
+        """Return the directory holding one tournament year's season data."""
+        schema = self.registry.get(sport)
+        return str(self._sport_root(schema) / "data" / str(year))
 
     def load_tournament_season(self, sport: str, year: int) -> Mapping[str, SeasonData]:
         schema = self.registry.get(sport)

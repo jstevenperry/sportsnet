@@ -35,7 +35,7 @@ class _Models:
 
 
 class _Training:
-    def train(self, request):
+    def train(self, request, *, request_body=None):
         return SimpleNamespace(status="completed_below_threshold", report=None)
 
 
@@ -88,9 +88,7 @@ def _client(tmp_path: Path, training=None) -> TestClient:
         registry=registry,
         training=_Training(),
         models=_Models(),
-        batch=BatchService(training=training)
-        if training is not None
-        else _Batch(),
+        batch=BatchService(training=training) if training is not None else _Batch(),
         tournaments=_Tournaments(),
         evaluation=_Evaluation(),
     )

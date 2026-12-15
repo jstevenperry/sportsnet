@@ -370,7 +370,7 @@ describe("RunTable saved networks and run again", () => {
   it("shows the batch request body as an expanded, read-only key/value list", () => {
     render(<RunTable runs={[batch()]} />);
 
-    const list = screen.getByLabelText("Batch request metadata");
+    const list = screen.getByLabelText("Request metadata");
     expect(list.tagName).toBe("DL");
     expect(within(list).getByText("sport")).toBeTruthy();
     expect(within(list).getByText("mlb")).toBeTruthy();
@@ -385,6 +385,26 @@ describe("RunTable saved networks and run again", () => {
 
     expect(screen.getByText("Saved networks")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("shows request metadata and data locations for a simulation run", () => {
+    render(
+      <RunTable
+        runs={[
+          run({
+            runType: "SIMULATION",
+            requestBody: { tournamentYear: 2025, networkCount: 3 },
+            dataLocations: ["resources/NCAABB/data"],
+          }),
+        ]}
+      />,
+    );
+
+    const metadata = screen.getByLabelText("Request metadata");
+    expect(within(metadata).getByText("tournamentYear")).toBeTruthy();
+    expect(within(metadata).getByText("networkCount")).toBeTruthy();
+    const locations = screen.getByLabelText("Data locations");
+    expect(within(locations).getByText("resources/NCAABB/data")).toBeTruthy();
   });
 
   it("posts the same batch body to the batch endpoint on Run again", async () => {

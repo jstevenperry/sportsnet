@@ -251,7 +251,12 @@ def create_sport_router(
     def train_network(body: TrainingRequestDto) -> Mapping[str, object] | None:
         schema = dependencies.registry.get(sport_id)
         request = _to_training_request(body, sport_id, schema, settings)
-        outcome = dependencies.training.train(request)
+        outcome = dependencies.training.train(
+            request,
+            request_body=body.model_dump(
+                by_alias=True, exclude_unset=True, mode="json"
+            ),
+        )
         return outcome.report
 
     @router.post(

@@ -22,7 +22,25 @@ PARTICIPANT_FILE = "Playoff-Participant-ALL.csv"
 
 # Column indexes in the Basketball Reference exports. Index 1 is the team name.
 _TEAM_STAT_COLUMNS = (
-    0, 2, 3, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19, 20, 21, 22, 23, 24
+    0,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8,
+    10,
+    11,
+    13,
+    14,
+    16,
+    17,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
 )
 _ADVANCED_STAT_COLUMNS = (2, 3, 4, 5, 6, 7, 8)
 _ADVANCED_SRS_COLUMN = 9
@@ -176,9 +194,7 @@ def _parse_advanced_file(
         pythagorean_wins = parse_statistic(
             row[_ADVANCED_PYTHAGOREAN_WINS_COLUMN], path, row_number, 6
         )
-        schedule = parse_statistic(
-            row[_ADVANCED_SCHEDULE_COLUMN], path, row_number, 9
-        )
+        schedule = parse_statistic(row[_ADVANCED_SCHEDULE_COLUMN], path, row_number, 9)
         srs = parse_statistic(row[_ADVANCED_SRS_COLUMN], path, row_number, 10)
         common = {
             COMMON_FEATURE_NAMES[0]: _win_loss_percentage(wins, losses),

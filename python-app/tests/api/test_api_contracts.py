@@ -27,7 +27,7 @@ class _Training:
     def __init__(self) -> None:
         self.request = None
 
-    def train(self, request):
+    def train(self, request, *, request_body=None):
         self.request = request
         return SimpleNamespace(
             status="completed_below_threshold",
@@ -58,9 +58,7 @@ def _client(tmp_path: Path):
         training=training,
         models=_Models(),
     )
-    settings = AppSettings(
-        resource_root=tmp_path
-    )
+    settings = AppSettings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies)), training
 
 

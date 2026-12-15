@@ -47,6 +47,14 @@ class DataProvider(Protocol):
     def build(self, sport: str, years: tuple[int, ...]) -> TrainingDataset: ...
 
 
+def dataset_locations(data: object, sport: str) -> tuple[str, ...]:
+    """Return the sport's data root directory when the provider exposes one."""
+    describe = getattr(data, "data_root", None)
+    if describe is None:
+        return ()
+    return (describe(sport),)
+
+
 class ModelBackend(Protocol):
     def build(self, spec: ModelSpec, *, batch: bool = False) -> object: ...
 
@@ -189,6 +197,7 @@ class TrainingService:
         *,
         correlation_id: str | None = None,
         batch: bool = False,
+        request_body: Mapping[str, object] | None = None,
     ) -> TrainingOutcome:
         schema = self._validate_request(request)
         seed = request.seed if request.seed is not None else random_seed()
@@ -197,7 +206,11 @@ class TrainingService:
         start_time = time.monotonic()
         if not batch:
             self.status.start_run(
-                RunType.SINGLE_TRAINING, schema.sport_id, correlation_id
+                RunType.SINGLE_TRAINING,
+                schema.sport_id,
+                correlation_id,
+                request_body=request_body,
+                data_locations=dataset_locations(self.data, schema.sport_id),
             )
         try:
             outcome = self._run(

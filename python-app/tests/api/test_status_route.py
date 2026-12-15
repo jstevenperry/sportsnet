@@ -21,6 +21,7 @@ RUN_KEYS = {
     "outcome",
     "savedNetworks",
     "requestBody",
+    "dataLocations",
     "result",
     "estimatedRemainingSeconds",
 }
@@ -93,9 +94,7 @@ def test_status_keeps_finished_runs_with_outcome(tmp_path: Path) -> None:
     assert run["outcome"] == "FAILED"
 
 
-def test_shutdown_is_refused_while_a_run_is_active(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_shutdown_is_refused_while_a_run_is_active(tmp_path: Path, monkeypatch) -> None:
     import os
 
     signalled: list[tuple[int, int]] = []

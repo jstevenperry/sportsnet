@@ -829,7 +829,9 @@ The wire contract for these routes is in the interfaces spec §1.8.
 - Application services report run start, phase changes, progress changes, and
   run end to the status service. Services MUST NOT import FastAPI to do so.
 - The `/status` route serializes a snapshot with camelCase keys and epoch
-  milliseconds.
+  milliseconds. Each run carries `requestBody` and `dataLocations` for every
+  run type (batch, single training, and simulation). Training runs report the
+  sport's data root; simulation runs report the tournament year's directory.
 - `main.run()` binds the port with the first-free-port helper, records it in
   the status service, and passes the bound socket to Uvicorn so the process
   serves on the reported port.

@@ -113,3 +113,23 @@ def test_tournament_season_is_cached_and_reloaded_when_files_change(
     _write(files[0], [["a"], ["changed"]])
     assert provider.load_tournament_season("mlb", year) is not results[0]
     assert calls == [year, year]
+
+
+def test_data_root_is_sport_data_directory_for_season_and_tournament_files(
+    tmp_path,
+) -> None:
+    provider = FilesystemDatasetProvider(
+        tmp_path, SportRegistry((MLB, NCAABB)), require_ncaabb_alias_file=False
+    )
+
+    assert provider.data_root("MLB") == str(tmp_path / "MLB" / "data")
+    assert provider.data_root("NCAABB") == str(tmp_path / "NCAABB" / "data")
+
+
+def test_season_directory_is_the_tournament_year_folder(tmp_path) -> None:
+    provider = FilesystemDatasetProvider(
+        tmp_path, SportRegistry((MLB, NCAABB)), require_ncaabb_alias_file=False
+    )
+
+    expected = tmp_path / "MLB" / "data" / "2024"
+    assert provider.season_directory("MLB", 2024) == str(expected)
