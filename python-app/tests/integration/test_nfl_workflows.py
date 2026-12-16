@@ -20,7 +20,7 @@ def _write_data(root: Path, year: int) -> None:
     directory = root / "NFL" / "data" / str(year)
     directory.mkdir(parents=True, exist_ok=True)
     for kind in ("Offense", "Defense"):
-        with (directory / f"{year}-Team-{kind}.csv").open(
+        with (directory / f"Team-{kind}.csv").open(
             "w", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -31,7 +31,7 @@ def _write_data(root: Path, year: int) -> None:
                 row[1] = f"Team {label}"
                 writer.writerow(row)
     if year <= 2022:
-        with (directory / f"{year}-{year + 1}-tournament_result.csv").open(
+        with (directory / "tournament_result.csv").open(
             "w", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -45,7 +45,6 @@ def nfl_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for year in (2019, 2020, 2021):
         _write_data(root, year)
     monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "events.sqlite"))
     with TestClient(create_application()) as client:
         yield client
 
@@ -97,7 +96,7 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
 ) -> None:
     directory = tmp_path / "resources" / "NFL" / "data" / "2021"
     for kind in ("Offense", "Defense"):
-        with (directory / f"2021-Team-{kind}.csv").open(
+        with (directory / f"Team-{kind}.csv").open(
             "a", newline="", encoding="utf-8"
         ) as stream:
             writer = csv.writer(stream)
@@ -214,7 +213,7 @@ def test_nfl_tournament_years_follow_available_and_valid_files(
     nfl_client: TestClient, tmp_path: Path
 ) -> None:
     directory = tmp_path / "resources" / "NFL" / "data" / "2021"
-    defense = directory / "2021-Team-Defense.csv"
+    defense = directory / "Team-Defense.csv"
     defense.unlink()
     assert nfl_client.get("/nfl/tournamentYears").json() == [2019, 2020]
     _write_data(tmp_path / "resources", 2021)
@@ -228,30 +227,29 @@ def test_nfl_batch_uses_shared_training(nfl_client: TestClient, tmp_path: Path) 
     run_id = response.json()["batchTrainingRunId"]
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        events = nfl_client.get(
-            "/management/searchEvents", params={"correlationId": run_id}
-        ).json()
-        if any(
-            event["managementEventType"] == "TRAIN_NETWORK_BATCH_END"
-            for event in events
-        ):
+        run = next(
+            (
+                item
+                for item in nfl_client.get("/status").json()["runs"]
+                if item["correlationId"] == run_id
+            ),
+            None,
+        )
+        if run is not None and run["state"] == "IDLE":
             break
         time.sleep(0.05)
     else:
         pytest.fail("NFL batch did not finish")
-    iteration = next(
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_ITERATION_END"
-    )
-    assert iteration["message"] == "persisted"
-    assert len(nfl_client.get("/nfl/networks").json()) == 1
-    model_id = iteration["additionalContext"]["networkId"]
+    assert run["outcome"] == "COMPLETED"
+    assert run["savedNetworks"] == 1
+    networks = nfl_client.get("/nfl/networks").json()
+    assert len(networks) == 1
+    model_id = networks[0]["networkId"]
     manifest_path = (
         tmp_path / "resources" / "Networks" / "NFL" / f"{model_id}.json"
     )
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["smoothing"] == {"training": True, "evaluation": False}
+    assert manifest["smoothing"] == {"training": True, "evaluation": True}
 
 
 def test_nfl_request_examples_match() -> None:
@@ -283,7 +281,7 @@ def test_nfl_provider_reuses_and_invalidates_cached_seasons(
     season = provider.load_tournament_season("nfl", 2021)
     assert provider.load_tournament_season("nfl", 2021) is season
     assert calls == 2
-    path = tmp_path / "NFL" / "data" / "2021" / "2021-Team-Offense.csv"
+    path = tmp_path / "NFL" / "data" / "2021" / "Team-Offense.csv"
     with path.open("a", encoding="utf-8") as stream:
         stream.write("\n")
     assert provider.build("nfl", (2021,)) == first
@@ -307,7 +305,6 @@ def test_nfl_smoothing_is_independent_and_recorded(
     for year in (2019, 2020):
         _write_data(root, year)
     monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "events.sqlite"))
     train_sizes: list[int] = []
     predict_sizes: list[int] = []
     train = KerasBackend.train_one_epoch
@@ -345,7 +342,6 @@ def test_nfl_smoothing_settings_and_request_override(
     for year in (2019, 2020):
         _write_data(root, year)
     monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "events.sqlite"))
     monkeypatch.setenv("SPORTSNET_SMOOTH_TRAINING_DATA", "true")
     request = {**_request(), "smoothTrainingData": False}
     with TestClient(create_application()) as client:

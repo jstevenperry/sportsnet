@@ -3,9 +3,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.main import create_app
 from sportsnet.sports.registry import SportRegistry
@@ -23,25 +21,20 @@ RUN_KEYS = {
     "outcome",
     "savedNetworks",
     "requestBody",
+    "dataLocations",
     "result",
     "estimatedRemainingSeconds",
 }
 
 
 def _client(tmp_path: Path, status: StatusService) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
     dependencies = ApplicationDependencies(
         registry=SportRegistry(()),
-        management=ManagementService(store),
         training=SimpleNamespace(),
         models=SimpleNamespace(),
         status=status,
     )
-    settings = AppSettings(
-        _env_file=None,
-        resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
-    )
+    settings = AppSettings(_env_file=None, resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 
@@ -101,9 +94,7 @@ def test_status_keeps_finished_runs_with_outcome(tmp_path: Path) -> None:
     assert run["outcome"] == "FAILED"
 
 
-def test_shutdown_is_refused_while_a_run_is_active(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_shutdown_is_refused_while_a_run_is_active(tmp_path: Path, monkeypatch) -> None:
     import os
 
     signalled: list[tuple[int, int]] = []

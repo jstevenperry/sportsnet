@@ -18,7 +18,6 @@ def test_live_server_access_log_level(tmp_path: Path, level: str | None) -> None
     env = os.environ.copy()
     env.pop("SPORTSNET_ACCESS_LOG_LEVEL", None)
     env["SPORTSNET_RESOURCE_ROOT"] = str(tmp_path / "resources")
-    env["SPORTSNET_EVENT_DATABASE"] = str(tmp_path / "events.sqlite")
     if level is not None:
         env["SPORTSNET_ACCESS_LOG_LEVEL"] = level
     server = subprocess.Popen(

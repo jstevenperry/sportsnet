@@ -126,8 +126,8 @@ def load_nfl_season(
     defense_file: str | None = None,
 ) -> dict[str, SeasonData]:
     filenames = (
-        offense_file or f"{year}-Team-Offense.csv",
-        defense_file or f"{year}-Team-Defense.csv",
+        offense_file or "Team-Offense.csv",
+        defense_file or "Team-Defense.csv",
     )
     sources: list[dict[str, tuple[float, ...]]] = []
     for filename, columns in zip(

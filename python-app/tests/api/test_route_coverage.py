@@ -6,10 +6,8 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.application.training import TrainingOutcome
 from sportsnet.config import AppSettings
 from sportsnet.domain.metrics import calculate_metrics
@@ -37,7 +35,7 @@ class _Models:
 
 
 class _Training:
-    def train(self, request):
+    def train(self, request, *, request_body=None):
         return SimpleNamespace(status="completed_below_threshold", report=None)
 
 
@@ -86,22 +84,15 @@ def _client(tmp_path: Path, training=None) -> TestClient:
         for sport in ("NCAABB", "mlb")
     )
     registry = SportRegistry(schemas)
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
-    management = ManagementService(store)
     dependencies = ApplicationDependencies(
         registry=registry,
-        management=management,
         training=_Training(),
         models=_Models(),
-        batch=BatchService(training=training, management=management)
-        if training is not None
-        else _Batch(),
+        batch=BatchService(training=training) if training is not None else _Batch(),
         tournaments=_Tournaments(),
         evaluation=_Evaluation(),
     )
-    settings = AppSettings(
-        resource_root=tmp_path, event_database=tmp_path / "events.sqlite"
-    )
+    settings = AppSettings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies))
 
 
@@ -194,30 +185,6 @@ def test_batch_endpoint_accepts_before_training_finishes(tmp_path: Path) -> None
             }
         finally:
             training.release.set()
-
-
-def test_management_event_create_read_search_and_stats_routes(tmp_path: Path) -> None:
-    client = _client(tmp_path)
-    with client:
-        created = client.post(
-            "/management/events",
-            json={
-                "managementEventType": "PING",
-                "sport": "NCAABB",
-                "hostName": "test-host",
-                "message": "healthy",
-                "additionalContext": {"source": "test"},
-            },
-        )
-        assert created.status_code == 201
-        event = created.json()
-        event_id = event["eventId"]
-        assert client.get(f"/management/events/{event_id}").status_code == 404
-        assert client.get("/management/events").json() == []
-        search = client.get("/management/searchEvents?sport=NCAABB")
-        assert search.json() == []
-        stats = client.get("/management/stats?sport=NCAABB")
-        assert stats.json() == []
 
 
 def test_network_summary_route_is_not_parsed_as_a_network_id(tmp_path: Path) -> None:

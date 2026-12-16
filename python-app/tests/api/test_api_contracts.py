@@ -5,9 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.main import create_app
@@ -29,7 +27,7 @@ class _Training:
     def __init__(self) -> None:
         self.request = None
 
-    def train(self, request):
+    def train(self, request, *, request_body=None):
         self.request = request
         return SimpleNamespace(
             status="completed_below_threshold",
@@ -54,17 +52,13 @@ def _client(tmp_path: Path):
         training_years=(2020, 2021),
     )
     registry = SportRegistry((schema,))
-    management = ManagementService(SQLiteEventStore(tmp_path / "events.sqlite"))
     training = _Training()
     dependencies = ApplicationDependencies(
         registry=registry,
-        management=management,
         training=training,
         models=_Models(),
     )
-    settings = AppSettings(
-        resource_root=tmp_path, event_database=tmp_path / "events.sqlite"
-    )
+    settings = AppSettings(resource_root=tmp_path)
     return TestClient(create_app(settings, dependencies)), training
 
 

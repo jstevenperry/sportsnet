@@ -4,9 +4,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.management import ManagementService
 from sportsnet.config import AppSettings
 from sportsnet.main import create_app
 from sportsnet.sports.registry import SportRegistry
@@ -15,11 +13,8 @@ ALLOWED = "http://localhost:3000"
 
 
 def _client(tmp_path: Path, **settings_overrides) -> TestClient:
-    store = SQLiteEventStore(tmp_path / "events.sqlite")
-    management = ManagementService(store)
     dependencies = ApplicationDependencies(
         registry=SportRegistry(()),
-        management=management,
         training=SimpleNamespace(),
         models=SimpleNamespace(),
         batch=SimpleNamespace(),
@@ -29,7 +24,6 @@ def _client(tmp_path: Path, **settings_overrides) -> TestClient:
     settings = AppSettings(
         _env_file=None,
         resource_root=tmp_path,
-        event_database=tmp_path / "events.sqlite",
         **settings_overrides,
     )
     return TestClient(create_app(settings, dependencies))

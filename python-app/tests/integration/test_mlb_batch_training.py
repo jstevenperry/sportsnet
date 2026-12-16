@@ -67,25 +67,26 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "resources"
     _create_mlb_data(root)
     monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "events.sqlite"))
     monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "2")
     with TestClient(create_application()) as test_client:
         yield test_client
 
 
-def _wait_for_batch(client: TestClient, run_id: str) -> list[dict]:
+def _wait_for_batch(client: TestClient, run_id: str) -> dict:
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        response = client.get(
-            "/management/searchEvents", params={"correlationId": run_id}
-        )
+        response = client.get("/status")
         assert response.status_code == 200
-        events = response.json()
-        if any(
-            event["managementEventType"] == "TRAIN_NETWORK_BATCH_END"
-            for event in events
-        ):
-            return events
+        run = next(
+            (
+                entry
+                for entry in response.json()["runs"]
+                if entry["correlationId"] == run_id
+            ),
+            None,
+        )
+        if run is not None and run["state"] == "IDLE":
+            return run
         time.sleep(0.05)
     pytest.fail(f"Batch {run_id} did not finish within 60 seconds")
 
@@ -104,28 +105,9 @@ def test_batch_trains_and_persists_each_mlb_network(
     assert result["numberOfBatchIterations"] == 2
     run_id = result["batchTrainingRunId"]
     UUID(run_id)
-    events = _wait_for_batch(client, run_id)
-    assert all(event["correlationId"] == run_id for event in events)
-    assert all(event["sport"] == "mlb" for event in events)
-    batch_start = [
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_START"
-    ]
-    assert len(batch_start) == 1
-    assert batch_start[0]["additionalContext"] == {"iterations": 2}
-    iterations = sorted(
-        (
-            event
-            for event in events
-            if event["managementEventType"] == "TRAIN_NETWORK_BATCH_ITERATION_END"
-        ),
-        key=lambda event: event["additionalContext"]["iteration"],
-    )
-    assert len(iterations) == 2
-    assert [event["message"] for event in iterations] == ["persisted", "persisted"]
-    assert [event["additionalContext"]["iteration"] for event in iterations] == [1, 2]
-    assert [event["additionalContext"]["seed"] for event in iterations] == [18, 19]
+    run = _wait_for_batch(client, run_id)
+    assert run["outcome"] == "COMPLETED"
+    assert run["savedNetworks"] == 2
     results = [
         record.getMessage()
         for record in caplog.records
@@ -143,87 +125,24 @@ def test_batch_trains_and_persists_each_mlb_network(
         and "Evaluation confusion matrix:" in line
         for line in results
     )
-    end = next(
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_END"
-    )
-    context = end["additionalContext"]
-    assert {
-        key: context[key]
-        for key in (
-            "persisted",
-            "completedBelowThreshold",
-            "failed",
-            "cancelled",
-            "requestedIterations",
-            "startedIterations",
-            "notStarted",
-            "trained",
-            "trainingTargetNotMet",
-            "evaluationBelowThreshold",
-        )
-    } == {
-        "persisted": 2,
-        "completedBelowThreshold": 0,
-        "failed": 0,
-        "cancelled": 0,
-        "requestedIterations": 2,
-        "startedIterations": 2,
-        "notStarted": 0,
-        "trained": 2,
-        "trainingTargetNotMet": 0,
-        "evaluationBelowThreshold": 0,
-    }
-    assert context["totalTrainingElapsedMillis"] >= 0
-    assert context["trainingYears"] == TRAINING_YEARS
-    assert context["evaluationYears"] == EVALUATION_YEARS
-    assert context["averageIterationElapsedMillis"] >= 0
-    assert context["networkStructureAlgorithm"] == "TAPERED_TREE"
-    assert context["hiddenLayerCounts"] == [7]
-    assert context["updater"] == sample_request["updater"]
-    assert context["hiddenActivation"] == sample_request["activationFunction"]
-    assert context["outputActivation"] == sample_request["outputLayerActivation"]
-    assert context["l2"] == sample_request["l2RegularizationLambda"]
-    assert context["learningRate"] == sample_request["learningRuleLearningRate"]
-    accuracies = [
-        event["additionalContext"]["evaluationAccuracy"] for event in iterations
-    ]
-    assert context["evaluatedNetworks"] == 2
-    assert context["highestAccuracy"] == {
-        "networkId": iterations[accuracies.index(max(accuracies))]["additionalContext"][
-            "networkId"
-        ],
-        "accuracy": max(accuracies),
-    }
-    assert context["lowestAccuracy"] == {
-        "networkId": iterations[accuracies.index(min(accuracies))]["additionalContext"][
-            "networkId"
-        ],
-        "accuracy": min(accuracies),
-    }
-    assert context["meanAccuracy"] == pytest.approx(sum(accuracies) / 2)
-    assert context["medianAccuracy"] == pytest.approx(sum(accuracies) / 2)
-
-    model_ids = {event["additionalContext"]["networkId"] for event in iterations}
-    assert len(model_ids) == 2
     listed = client.get("/mlb/networks")
     assert listed.status_code == 200
-    assert {network["networkId"] for network in listed.json()} == model_ids
-    for iteration in iterations:
-        context = iteration["additionalContext"]
-        model_id = context["networkId"]
+    model_ids = {network["networkId"] for network in listed.json()}
+    assert len(model_ids) == 2
+    directory = tmp_path / "resources" / "Networks" / "mlb"
+    seeds = set()
+    for model_id in model_ids:
         UUID(model_id)
-        directory = tmp_path / "resources" / "Networks" / "mlb"
         assert (directory / f"{model_id}.model.keras").is_file()
         manifest = json.loads(
             (directory / f"{model_id}.json").read_text(encoding="utf-8")
         )
         assert manifest["modelId"] == model_id
-        assert manifest["seed"] == context["seed"]
+        seeds.add(manifest["seed"])
         assert manifest["correlationId"] == run_id
         assert manifest["trainingYears"] == TRAINING_YEARS
         assert manifest["evaluationYears"] == EVALUATION_YEARS
+    assert seeds == {18, 19}
 
 
 @pytest.mark.parametrize(
@@ -242,10 +161,11 @@ def test_batch_rejects_invalid_iteration_counts(
         del sample_request["numberOfBatchIterations"]
     else:
         sample_request["numberOfBatchIterations"] = iterations
+    before = len(client.get("/status").json()["runs"])
     response = client.post(ENDPOINT, json=sample_request)
     assert response.status_code == 400
     assert response.json()["code"] == code
-    assert client.get("/management/events").json() == []
+    assert len(client.get("/status").json()["runs"]) == before
 
 
 def test_batch_records_unsaved_networks_below_threshold(
@@ -254,14 +174,9 @@ def test_batch_records_unsaved_networks_below_threshold(
     sample_request["maxNetworkError"] = 0
     response = client.post(ENDPOINT, json=sample_request)
     assert response.status_code == 202
-    events = _wait_for_batch(client, response.json()["batchTrainingRunId"])
-    iterations = [
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_ITERATION_END"
-    ]
-    assert len(iterations) == 2
-    assert all(event["message"] == "completed_below_threshold" for event in iterations)
+    run = _wait_for_batch(client, response.json()["batchTrainingRunId"])
+    assert run["outcome"] == "COMPLETED"
+    assert run["savedNetworks"] == 0
     results = [
         record.getMessage()
         for record in caplog.records
@@ -280,39 +195,6 @@ def test_batch_records_unsaved_networks_below_threshold(
         and "Evaluation: not run." in line
         for line in results
     )
-    end = next(
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_END"
-    )
-    context = end["additionalContext"]
-    assert {
-        key: context[key]
-        for key in (
-            "persisted",
-            "completedBelowThreshold",
-            "failed",
-            "cancelled",
-            "requestedIterations",
-            "startedIterations",
-            "notStarted",
-            "trained",
-            "trainingTargetNotMet",
-            "evaluationBelowThreshold",
-        )
-    } == {
-        "persisted": 0,
-        "completedBelowThreshold": 2,
-        "failed": 0,
-        "cancelled": 0,
-        "requestedIterations": 2,
-        "startedIterations": 2,
-        "notStarted": 0,
-        "trained": 0,
-        "trainingTargetNotMet": 2,
-        "evaluationBelowThreshold": 0,
-    }
-    assert context["totalTrainingElapsedMillis"] >= 0
     assert client.get("/mlb/networks").json() == []
 
 
@@ -322,48 +204,9 @@ def test_batch_reports_asynchronous_training_failure(
     sample_request["yearsToEvaluateNetwork"] = sample_request["yearsToTrainNetwork"]
     response = client.post(ENDPOINT, json=sample_request)
     assert response.status_code == 202
-    events = _wait_for_batch(client, response.json()["batchTrainingRunId"])
-    iterations = [
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_ITERATION_END"
-    ]
-    assert len(iterations) == 1
-    assert iterations[0]["message"] == "failed"
-    assert iterations[0]["additionalContext"]["iteration"] == 1
-    end = next(
-        event
-        for event in events
-        if event["managementEventType"] == "TRAIN_NETWORK_BATCH_END"
-    )
-    context = end["additionalContext"]
-    assert {
-        key: context[key]
-        for key in (
-            "persisted",
-            "completedBelowThreshold",
-            "failed",
-            "cancelled",
-            "requestedIterations",
-            "startedIterations",
-            "notStarted",
-            "trained",
-            "trainingTargetNotMet",
-            "evaluationBelowThreshold",
-        )
-    } == {
-        "persisted": 0,
-        "completedBelowThreshold": 0,
-        "failed": 1,
-        "cancelled": 0,
-        "requestedIterations": 2,
-        "startedIterations": 1,
-        "notStarted": 1,
-        "trained": 0,
-        "trainingTargetNotMet": 0,
-        "evaluationBelowThreshold": 0,
-    }
-    assert context["totalTrainingElapsedMillis"] >= 0
+    run = _wait_for_batch(client, response.json()["batchTrainingRunId"])
+    assert run["outcome"] == "FAILED"
+    assert run["savedNetworks"] == 0
     assert client.get("/mlb/networks").json() == []
 
 
@@ -374,7 +217,6 @@ def test_batch_client_against_live_server(
     root = tmp_path / "resources"
     _create_mlb_data(root)
     monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "events.sqlite"))
     if failure:
         sample_request["yearsToEvaluateNetwork"] = sample_request["yearsToTrainNetwork"]
     request_path = tmp_path / "request.json"
@@ -418,12 +260,13 @@ def test_batch_client_against_live_server(
             assert result.returncode == (1 if failure else 0), result.stderr
             assert "HTTP 202" in result.stdout
             assert "Batch training run ID:" in result.stdout
-            assert '"TRAIN_NETWORK_BATCH_ITERATION_END"' in result.stdout
-            assert '"TRAIN_NETWORK_BATCH_END"' in result.stdout
+            assert '"state": "IDLE"' in result.stdout
             if failure:
-                assert "failed=1, cancelled=0" in result.stderr
+                assert '"outcome": "FAILED"' in result.stdout
+                assert "outcome=FAILED" in result.stderr
                 assert "Check server logs" in result.stderr
             else:
+                assert '"outcome": "COMPLETED"' in result.stdout
                 assert "Batch training completed." in result.stdout
                 models = list((root / "Networks" / "mlb").glob("*.model.keras"))
                 assert len(models) == 2

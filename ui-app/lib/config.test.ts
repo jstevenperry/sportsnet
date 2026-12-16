@@ -9,7 +9,7 @@ describe("readConfig", () => {
       portEnd: 8400,
       pollIntervalMs: 2000,
       portTimeoutMs: 500,
-      sports: ["mlb", "nfl", "ncaabb", "cfb"],
+      sports: ["mlb", "nfl", "ncaabb", "cfb", "nba"],
     });
   });
 

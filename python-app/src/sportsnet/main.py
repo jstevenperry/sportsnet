@@ -18,24 +18,23 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.adapters.keras_backend import KerasBackend
 from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
 from sportsnet.api.cfb import create_sport_router as create_cfb_router
 from sportsnet.api.common import install_error_handlers
-from sportsnet.api.management import create_management_router
 from sportsnet.api.mlb import create_sport_router as create_mlb_router
+from sportsnet.api.nba import create_sport_router as create_nba_router
 from sportsnet.api.ncaabb import create_sport_router as create_ncaabb_router
 from sportsnet.api.nfl import create_sport_router as create_nfl_router
 from sportsnet.application.batch import BatchService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
-from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
-from sportsnet.domain.errors import ConflictError, RepositoryError
+from sportsnet.domain.errors import ConflictError
 from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.cfb.module import CFB
 from sportsnet.sports.mlb.module import MLB
+from sportsnet.sports.nba.module import NBA
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
@@ -104,10 +103,6 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         _verify_writable_directory(settings.model_root)
-        store = dependencies.management.store
-        is_writable = getattr(store, "is_writable", None)
-        if is_writable is not None and not is_writable():
-            raise RepositoryError("event storage is not writable")
         try:
             yield
         finally:
@@ -138,7 +133,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_mlb_router("mlb", dependencies, settings))
     app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_cfb_router("cfb", dependencies, settings))
-    app.include_router(create_management_router(dependencies))
+    app.include_router(create_nba_router("nba", dependencies, settings))
 
     @app.get("/status")
     def status() -> dict[str, object]:
@@ -152,8 +147,14 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
     @app.post("/status/runs/{correlation_id}/cancel", status_code=202)
     def cancel_run(correlation_id: str) -> dict[str, str]:
-        if dependencies.batch is None or not dependencies.batch.cancel(correlation_id):
-            raise ConflictError("run is not an active batch training run")
+        batch_cancelled = dependencies.batch is not None and dependencies.batch.cancel(
+            correlation_id
+        )
+        simulation_cancelled = dependencies.tournaments is not None and (
+            dependencies.tournaments.cancel(correlation_id)
+        )
+        if not (batch_cancelled or simulation_cancelled):
+            raise ConflictError("run is not an active batch training or simulation run")
         return {"status": "cancelling"}
 
     @app.post("/status/shutdown", status_code=202)
@@ -173,10 +174,6 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     def readiness() -> JSONResponse:
         try:
             _verify_writable_directory(settings.model_root)
-            store = dependencies.management.store
-            is_writable = getattr(store, "is_writable", None)
-            if is_writable is not None and not is_writable():
-                raise OSError("event store is unavailable")
         except OSError as error:
             return JSONResponse(
                 status_code=503,
@@ -189,26 +186,20 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
 
 def create_application() -> FastAPI:
     settings = AppSettings()
-    registry = SportRegistry((NCAABB, MLB, NFL, CFB))
+    registry = SportRegistry((NCAABB, MLB, NFL, CFB, NBA))
     backend = KerasBackend()
     status = process_status()
     models = FilesystemModelRepository(settings.model_root, backend)
-    if settings.event_database is None:
-        raise ValueError("event database path is required")
-    event_store = SQLiteEventStore(settings.event_database)
-    management = ManagementService(event_store, service_id=settings.service_id)
     provider = FilesystemDatasetProvider(settings.resource_root, registry)
     training = TrainingService(
         registry=registry,
         data=provider,
         backend=backend,
         models=models,
-        management=management,
         status=status,
     )
     batch = BatchService(
         training=training,
-        management=management,
         max_workers=settings.batch_workers,
         queue_capacity=settings.batch_queue_capacity,
         max_iterations=settings.max_batch_iterations,
@@ -219,7 +210,6 @@ def create_application() -> FastAPI:
         data=provider,
         models=models,
         backend=backend,
-        management=management,
         status=status,
         available_tournament_years=provider.available_tournament_years,
         distance_factor=settings.tournament_distance_factor,
@@ -230,11 +220,9 @@ def create_application() -> FastAPI:
         data=provider,
         models=models,
         backend=backend,
-        management=management,
     )
     dependencies = ApplicationDependencies(
         registry=registry,
-        management=management,
         training=training,
         models=models,
         batch=batch,

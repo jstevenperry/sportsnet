@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -73,13 +73,13 @@ def main() -> int:
         "--poll-interval",
         type=_positive_float,
         default=2.0,
-        help="Seconds between event checks (default: %(default)s)",
+        help="Seconds between status checks (default: %(default)s)",
     )
     wait_options = parser.add_mutually_exclusive_group()
     wait_options.add_argument(
         "--wait",
         action="store_true",
-        help="Monitor management events until the batch finishes",
+        help="Poll server status until the batch finishes",
     )
     wait_options.add_argument(
         "--no-wait",
@@ -144,60 +144,46 @@ def main() -> int:
         if not args.wait:
             return 0
 
-        query = urlencode({"correlationId": run_id})
-        events_url = f"{base_url}/management/searchEvents?{query}"
-        seen: set[str] = set()
+        status_url = f"{base_url}/status"
+        last_snapshot: str | None = None
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 print(f"Timed out waiting for batch {run_id}.", file=sys.stderr)
                 return 1
-            _, events = _request_json(
-                Request(events_url, headers={"Accept": "application/json"}), remaining
+            _, status_payload = _request_json(
+                Request(status_url, headers={"Accept": "application/json"}), remaining
             )
-            if not isinstance(events, list) or not all(
-                isinstance(event, dict) for event in events
+            runs = (
+                status_payload.get("runs") if isinstance(status_payload, dict) else None
+            )
+            if not isinstance(runs, list) or not all(
+                isinstance(entry, dict) for entry in runs
             ):
-                print("Unexpected management events response.", file=sys.stderr)
+                print("Unexpected status response.", file=sys.stderr)
                 return 1
-            completion = None
-            for event in events:
-                event_id = event.get("eventId")
-                if not isinstance(event_id, str):
-                    print("Management event is missing its ID.", file=sys.stderr)
-                    return 1
-                if event_id not in seen:
-                    seen.add(event_id)
-                    print(json.dumps(event, sort_keys=True), flush=True)
-                if event.get("managementEventType") == "TRAIN_NETWORK_BATCH_END":
-                    completion = event
-            if completion is not None:
-                context = completion.get("additionalContext")
-                if not isinstance(context, dict) or any(
-                    type(context.get(key)) is not int or context[key] < 0
-                    for key in (
-                        "persisted",
-                        "completedBelowThreshold",
-                        "failed",
-                        "cancelled",
-                    )
-                ):
-                    print("Invalid batch completion event.", file=sys.stderr)
-                    return 1
-                if context["failed"] or context["cancelled"]:
+            run = next(
+                (entry for entry in runs if entry.get("correlationId") == run_id),
+                None,
+            )
+            if run is not None:
+                snapshot = json.dumps(run, sort_keys=True)
+                if snapshot != last_snapshot:
+                    last_snapshot = snapshot
+                    print(snapshot, flush=True)
+                if run.get("state") == "IDLE":
+                    outcome = run.get("outcome")
+                    if outcome == "COMPLETED":
+                        print("Batch training completed.")
+                        return 0
                     print(
                         f"Batch {run_id} did not complete successfully: "
-                        f"failed={context['failed']}, "
-                        f"cancelled={context['cancelled']}, "
-                        f"persisted={context['persisted']}, "
-                        f"completedBelowThreshold="
-                        f"{context['completedBelowThreshold']}. "
+                        f"outcome={outcome}, "
+                        f"savedNetworks={run.get('savedNetworks')}. "
                         "Check server logs using the batch run ID for details.",
                         file=sys.stderr,
                     )
                     return 1
-                print("Batch training completed.")
-                return 0
             time.sleep(min(args.poll_interval, max(0, deadline - time.monotonic())))
     except HTTPError as error:
         response_text = error.read().decode("utf-8", errors="replace")

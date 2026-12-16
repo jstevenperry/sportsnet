@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { parseRankingCsv } from "@/lib/ranking-table";
+import { parseRankingCsv, rankingCsv, rankingFileName } from "@/lib/ranking-table";
+
+describe("rankingFileName", () => {
+  it("includes sport, year, and a local timestamp", () => {
+    const now = new Date(2026, 11, 5, 9, 4, 7);
+    expect(rankingFileName("NBA", 2026, now)).toBe("nba-simulation-2026-20261205-090407.csv");
+  });
+
+  it("omits the year when it is not available", () => {
+    const now = new Date(2026, 11, 5, 9, 4, 7);
+    expect(rankingFileName("NBA", undefined, now)).toBe("nba-simulation-20261205-090407.csv");
+  });
+});
+
+describe("rankingCsv", () => {
+  it("writes the header and rows, quoting cells that need it", () => {
+    const csv = rankingCsv({
+      summary: null,
+      rows: [{ rank: 1, team: 'Team, "A"', score: "10", averageScore: "1.5" }],
+    });
+    expect(csv).toBe(
+      'Rank,Team Name,Tournament Score,Average Tournament Score\n1,"Team, ""A""",10,1.5\n',
+    );
+  });
+});
 
 describe("parseRankingCsv", () => {
   it("parses ranking rows", () => {

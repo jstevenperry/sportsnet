@@ -11,15 +11,14 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 
-from sportsnet.application.management import ManagementService
 from sportsnet.application.training import (
     TrainingOutcome,
     TrainingRequest,
     TrainingService,
+    dataset_locations,
     random_seed,
 )
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
-from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.metrics import format_metrics
 from sportsnet.status import Outcome, Progress, RunType, StatusService
 
@@ -31,7 +30,6 @@ class BatchService:
         self,
         *,
         training: TrainingService,
-        management: ManagementService,
         max_workers: int = 1,
         queue_capacity: int = 10,
         max_iterations: int = 10000,
@@ -44,7 +42,6 @@ class BatchService:
                 "batch worker, queue, and iteration limits are invalid"
             )
         self.training = training
-        self.management = management
         self.max_iterations = max_iterations
         self.continue_on_failure = continue_on_failure
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
@@ -77,13 +74,6 @@ class BatchService:
             run_id = self.id_factory()
             cancellation = threading.Event()
             try:
-                self.management.create(
-                    management_event_type=ManagementEventType.TRAIN_NETWORK_BATCH_START,
-                    sport=request.sport_id,
-                    correlation_id=run_id,
-                    message="batch training accepted",
-                    additional_context={"iterations": number_of_iterations},
-                )
                 self._active[run_id] = cancellation
                 future = self._executor.submit(
                     self._run,
@@ -165,6 +155,9 @@ class BatchService:
             request.sport_id,
             run_id,
             request_body=request_body,
+            data_locations=dataset_locations(
+                getattr(self.training, "data", None), request.sport_id
+            ),
         )
         try:
             for iteration in range(1, iterations + 1):
@@ -251,19 +244,6 @@ class BatchService:
                         accuracy_results.append(
                             (evaluation_accuracy, iteration, outcome.model_id)
                         )
-                    self.management.create(
-                        management_event_type=ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END,
-                        sport=request.sport_id,
-                        correlation_id=run_id,
-                        message=outcome.status,
-                        additional_context={
-                            "iteration": iteration,
-                            "networkId": outcome.model_id,
-                            "seed": seed,
-                            "evaluationAccuracy": evaluation_accuracy,
-                        },
-                        elapsed_time_millis=elapsed_time_millis,
-                    )
                     logger.info(
                         "Batch iteration completed run_id=%s sport=%s "
                         "iteration=%d/%d remaining=%d status=%s model_id=%s "
@@ -324,14 +304,6 @@ class BatchService:
                         seed,
                         int(iteration_seconds * 1000),
                         int(total_iteration_seconds * 1000),
-                    )
-                    self.management.create(
-                        management_event_type=ManagementEventType.TRAIN_NETWORK_BATCH_ITERATION_END,
-                        sport=request.sport_id,
-                        correlation_id=run_id,
-                        message="failed",
-                        additional_context={"iteration": iteration},
-                        elapsed_time_millis=int(iteration_seconds * 1000),
                     )
                     if not self.continue_on_failure:
                         break
@@ -415,69 +387,17 @@ class BatchService:
                     else "N/A (no iterations started)"
                 ),
             )
-            try:
-                self.management.create(
-                    management_event_type=ManagementEventType.TRAIN_NETWORK_BATCH_END,
-                    sport=request.sport_id,
-                    correlation_id=run_id,
-                    message="batch training completed",
-                    additional_context={
-                        "persisted": persisted,
-                        "completedBelowThreshold": below_threshold,
-                        "failed": failed,
-                        "cancelled": cancelled,
-                        "requestedIterations": iterations,
-                        "startedIterations": started,
-                        "notStarted": iterations - started,
-                        "trained": trained,
-                        "trainingTargetNotMet": training_target_not_met,
-                        "evaluationBelowThreshold": evaluation_below_threshold,
-                        "evaluatedNetworks": accuracy.count,
-                        "highestAccuracy": (
-                            {
-                                "networkId": accuracy.highest_id,
-                                "accuracy": accuracy.highest_accuracy,
-                            }
-                            if accuracy.highest_id is not None
-                            else None
-                        ),
-                        "lowestAccuracy": (
-                            {
-                                "networkId": accuracy.lowest_id,
-                                "accuracy": accuracy.lowest_accuracy,
-                            }
-                            if accuracy.lowest_id is not None
-                            else None
-                        ),
-                        "meanAccuracy": accuracy.mean,
-                        "medianAccuracy": accuracy.median,
-                        "totalTrainingElapsedMillis": int(
-                            total_iteration_seconds * 1000
-                        ),
-                        "averageIterationElapsedMillis": average_iteration_millis,
-                        "trainingYears": list(request.training_years),
-                        "evaluationYears": list(request.evaluation_years),
-                        "networkStructureAlgorithm": request.algorithm,
-                        "hiddenLayerCounts": hidden_layer_counts,
-                        "updater": request.optimizer,
-                        "hiddenActivation": request.hidden_activation,
-                        "outputActivation": request.output_activation,
-                        "l2": request.l2,
-                        "learningRate": request.learning_rate,
-                    },
+            with self._lock:
+                self._active.pop(run_id, None)
+                self._capacity.release()
+                self.status.end_run(
+                    run_id,
+                    Outcome.FAILED
+                    if failed or escaped
+                    else Outcome.CANCELLED
+                    if cancelled
+                    else Outcome.COMPLETED,
                 )
-            finally:
-                with self._lock:
-                    self._active.pop(run_id, None)
-                    self._capacity.release()
-                    self.status.end_run(
-                        run_id,
-                        Outcome.FAILED
-                        if failed or escaped
-                        else Outcome.CANCELLED
-                        if cancelled
-                        else Outcome.COMPLETED,
-                    )
 
 
 @dataclass(frozen=True, slots=True)

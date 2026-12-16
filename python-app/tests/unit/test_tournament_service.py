@@ -7,11 +7,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sportsnet.adapters.sqlite_store import SQLiteEventStore
-from sportsnet.application.management import ManagementService
 from sportsnet.application.tournament import TournamentService
-from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
-from sportsnet.domain.events import ManagementEventType
+from sportsnet.domain.errors import (
+    NotFoundError,
+    RepositoryError,
+    SimulationCancelled,
+    ValidationError,
+)
 from sportsnet.domain.models import SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -74,34 +76,11 @@ def _service(tmp_path: Path, *, status: StatusService | None = None):
         data=data,
         models=models,
         backend=_Backend(),
-        management=_RecordingManagement(tmp_path / "events.sqlite"),
         available_tournament_years=lambda sport: (2024,),
         distance_factor=0,
         status=status,
     )
     return service, data, models
-
-
-class _RecordingManagement(ManagementService):
-    """Keeps created events in memory so tests can read them back."""
-
-    def __init__(self, database: Path) -> None:
-        super().__init__(SQLiteEventStore(database))
-        self.created: list = []
-
-    def create(self, **kwargs):
-        event = super().create(**kwargs)
-        self.created.append(event)
-        return event
-
-    def search(self, *, correlation_id=None, sport=None, event_types=(), **kwargs):
-        return tuple(
-            event
-            for event in self.created
-            if (correlation_id is None or event.correlation_id == correlation_id)
-            and (sport is None or event.sport == sport)
-            and (not event_types or event.management_event_type in event_types)
-        )
 
 
 def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -> None:
@@ -274,14 +253,6 @@ def test_tournament_logs_one_drop_summary_before_progress(
     assert "estimated remaining 00:00:00" in messages[1]
     assert messages[2] == "Simulation 2024 ranking: 1 networks used for 2 teams"
     assert models.calls == 1
-    events = service.management.search(event_types=(ManagementEventType.EXCEPTION,))
-    assert {event.additional_context["networkId"] for event in events} == {
-        "bad-train",
-        "bad-eval",
-        "wrong-sport",
-        "missing",
-        "corrupt",
-    }
 
 
 def test_tournament_logs_zero_drops(
@@ -404,9 +375,9 @@ class _RecordingStatus(StatusService):
         super().__init__()
         self.calls: list[tuple] = []
 
-    def start_run(self, run_type, sport, correlation_id):
+    def start_run(self, run_type, sport, correlation_id, **kwargs):
         self.calls.append(("start", run_type, sport))
-        super().start_run(run_type, sport, correlation_id)
+        super().start_run(run_type, sport, correlation_id, **kwargs)
 
     def set_activity(
         self, correlation_id, activity, progress=None, estimated_remaining_seconds=None
@@ -451,3 +422,44 @@ def test_failed_simulation_reports_failed_outcome_to_status(tmp_path: Path) -> N
         service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
     assert status.calls[0] == ("start", RunType.SIMULATION, "synthetic")
     assert status.calls[-1] == ("end", Outcome.FAILED)
+
+
+class _CancelAfterFirstScore(_RecordingStatus):
+    """Requests cancellation while the first network is being scored."""
+
+    service: TournamentService | None = None
+
+    def set_activity(
+        self, correlation_id, activity, progress=None, estimated_remaining_seconds=None
+    ):
+        super().set_activity(
+            correlation_id,
+            activity,
+            progress,
+            estimated_remaining_seconds=estimated_remaining_seconds,
+        )
+        if activity == "scoring" and progress == Progress(1, 2):
+            assert self.service is not None
+            assert self.service.cancel(correlation_id)
+
+
+def test_simulation_cancelled_before_next_network_reports_cancelled(
+    tmp_path: Path,
+) -> None:
+    status = _CancelAfterFirstScore()
+    service, _, _ = _service(tmp_path, status=status)
+    status.service = service
+
+    with pytest.raises(SimulationCancelled):
+        service.run(
+            "synthetic",
+            {"networkIds": ["model-a", "model-b"], "tournamentYear": 2024},
+        )
+
+    assert ("activity", "scoring", Progress(2, 2)) not in status.calls
+    assert status.calls[-1] == ("end", Outcome.CANCELLED)
+
+
+def test_cancel_returns_false_for_inactive_simulation(tmp_path: Path) -> None:
+    service, _, _ = _service(tmp_path)
+    assert service.cancel("not-a-run") is False

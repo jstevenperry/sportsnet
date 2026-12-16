@@ -135,10 +135,10 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               />
             )}
         </dl>
-          {run.runType === "BATCH_TRAINING" && run.requestBody !== null && (
+          {run.requestBody !== null && (
             <details className="run-metadata" open>
-              <summary>Batch request metadata</summary>
-              <dl className="metadata-grid" aria-label="Batch request metadata">
+              <summary>Request metadata</summary>
+              <dl className="metadata-grid" aria-label="Request metadata">
                 {Object.entries(run.requestBody).map(([key, value]) => (
                   <div key={key} className="metadata-chip">
                     <dt>{key}</dt>
@@ -148,6 +148,18 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   </div>
                 ))}
               </dl>
+            </details>
+          )}
+          {run.dataLocations !== undefined && run.dataLocations.length > 0 && (
+            <details className="run-metadata" open>
+              <summary>Data locations</summary>
+              <ul className="data-locations" aria-label="Data locations">
+                {run.dataLocations.map((location) => (
+                  <li key={location}>
+                    <code>{location}</code>
+                  </li>
+                ))}
+              </ul>
             </details>
           )}
           {run.state !== "RUNNING" &&
@@ -168,14 +180,24 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 baseUrl={baseUrl}
                 port={port}
                 correlationId={run.correlationId}
-                enabled={run.state === "RUNNING" && run.runType === "BATCH_TRAINING"}
+                enabled={
+                  run.state === "RUNNING" &&
+                  (run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION")
+                }
                 fetchImpl={fetchImpl}
               />
             )}
           {run.runType === "SIMULATION" &&
             run.state !== "RUNNING" &&
             run.result &&
-            run.outcome === "COMPLETED" && <RankingTable text={run.result} />}
+            run.outcome === "COMPLETED" &&
+            run.sport !== null && (
+              <RankingTable
+                text={run.result}
+                sport={run.sport}
+                tournamentYear={run.requestBody?.tournamentYear}
+              />
+            )}
         </div>
       ))}
     </div>

@@ -37,6 +37,26 @@ export function parseRankingCsv(text: string): ParsedRanking | null {
   return { summary, rows };
 }
 
+// Builds the download filename: <sport>-simulation[-<year>]-<YYYYMMDD-HHmmss>.csv (local time).
+export function rankingFileName(sport: string, tournamentYear: unknown, now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const timestamp =
+    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+    `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const year = tournamentYear === undefined || tournamentYear === null ? "" : `-${String(tournamentYear)}`;
+  return `${sport.toLowerCase()}-simulation${year}-${timestamp}.csv`;
+}
+
+// Serializes a parsed ranking back to CSV with the standard header.
+export function rankingCsv(ranking: ParsedRanking): string {
+  const escape = (cell: string) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+  const lines = [HEADER.join(",")];
+  for (const row of ranking.rows) {
+    lines.push([String(row.rank), row.team, row.score, row.averageScore].map(escape).join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 function isHeader(cells: string[]): boolean {
   return cells.length === HEADER.length && cells.every((cell, i) => cell === HEADER[i]);
 }

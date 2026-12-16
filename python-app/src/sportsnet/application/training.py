@@ -14,14 +14,12 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from sportsnet.application.management import ManagementService
 from sportsnet.domain.datasets import (
     TrainingDataset,
     smooth_dataset,
     validate_year_splits,
 )
 from sportsnet.domain.errors import TrainingCancelled, ValidationError
-from sportsnet.domain.events import ManagementEventType
 from sportsnet.domain.layouts import resolve_layout
 from sportsnet.domain.metrics import (
     ClassificationMetrics,
@@ -47,6 +45,14 @@ def random_seed() -> int:
 
 class DataProvider(Protocol):
     def build(self, sport: str, years: tuple[int, ...]) -> TrainingDataset: ...
+
+
+def dataset_locations(data: object, sport: str) -> tuple[str, ...]:
+    """Return the sport's data root directory when the provider exposes one."""
+    describe = getattr(data, "data_root", None)
+    if describe is None:
+        return ()
+    return (describe(sport),)
 
 
 class ModelBackend(Protocol):
@@ -143,7 +149,6 @@ class TrainingService:
         data: DataProvider,
         backend: ModelBackend,
         models: ModelRepository,
-        management: ManagementService,
         id_factory: Callable[[], str] | None = None,
         status: StatusService | None = None,
     ) -> None:
@@ -151,7 +156,6 @@ class TrainingService:
         self.data = data
         self.backend = backend
         self.models = models
-        self.management = management
         self.id_factory = id_factory or (lambda: str(uuid.uuid4()))
         self.status = status if status is not None else StatusService()
         self._batch_datasets: ContextVar[
@@ -193,22 +197,20 @@ class TrainingService:
         *,
         correlation_id: str | None = None,
         batch: bool = False,
+        request_body: Mapping[str, object] | None = None,
     ) -> TrainingOutcome:
         schema = self._validate_request(request)
         seed = request.seed if request.seed is not None else random_seed()
         correlation_id = correlation_id or self.id_factory()
         model_id = self.id_factory()
         start_time = time.monotonic()
-        self.management.create(
-            management_event_type=ManagementEventType.TRAIN_NETWORK_START,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message="training started",
-            additional_context={"seed": seed},
-        )
         if not batch:
             self.status.start_run(
-                RunType.SINGLE_TRAINING, schema.sport_id, correlation_id
+                RunType.SINGLE_TRAINING,
+                schema.sport_id,
+                correlation_id,
+                request_body=request_body,
+                data_locations=dataset_locations(self.data, schema.sport_id),
             )
         try:
             outcome = self._run(
@@ -223,39 +225,10 @@ class TrainingService:
             )
         except TrainingCancelled:
             self._end_status(batch, correlation_id, Outcome.FAILED)
-            self.management.create(
-                management_event_type=ManagementEventType.TRAIN_NETWORK_END,
-                sport=schema.sport_id,
-                correlation_id=correlation_id,
-                message="training cancelled",
-                elapsed_time_millis=_elapsed(start_time),
-            )
             raise
         except Exception:
             self._end_status(batch, correlation_id, Outcome.FAILED)
-            try:
-                self.management.create(
-                    management_event_type=ManagementEventType.EXCEPTION,
-                    sport=schema.sport_id,
-                    correlation_id=correlation_id,
-                    message="training failed",
-                    elapsed_time_millis=_elapsed(start_time),
-                )
-            except Exception:
-                logger.exception("failed to persist training failure event")
             raise
-        self.management.create(
-            management_event_type=ManagementEventType.TRAIN_NETWORK_END,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message=outcome.status,
-            elapsed_time_millis=_elapsed(start_time),
-            additional_context={
-                "status": outcome.status,
-                "epochs": outcome.epochs,
-                "stopReason": outcome.stop_reason,
-            },
-        )
         self._end_status(batch, correlation_id, Outcome.COMPLETED)
         return outcome
 

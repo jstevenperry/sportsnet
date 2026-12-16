@@ -7,7 +7,7 @@ Nothing is written to disk.
 
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -48,6 +48,7 @@ class RunSnapshot:
     outcome: Outcome | None
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
+    data_locations: tuple[str, ...] = ()
     result: str | None = None
     estimated_remaining_seconds: float | None = None
 
@@ -77,6 +78,7 @@ class RunSnapshot:
             "requestBody": (
                 dict(self.request_body) if self.request_body is not None else None
             ),
+            "dataLocations": list(self.data_locations),
             "result": self.result,
             "estimatedRemainingSeconds": self.estimated_remaining_seconds,
         }
@@ -110,6 +112,7 @@ class _RunRecord:
     outcome: Outcome | None = None
     saved_networks: int | None = None
     request_body: Mapping[str, object] | None = None
+    data_locations: tuple[str, ...] = ()
     result: str | None = None
     estimated_remaining_seconds: float | None = None
 
@@ -125,6 +128,7 @@ class _RunRecord:
             outcome=self.outcome,
             saved_networks=self.saved_networks,
             request_body=self.request_body,
+            data_locations=self.data_locations,
             result=self.result,
             estimated_remaining_seconds=self.estimated_remaining_seconds,
         )
@@ -148,6 +152,7 @@ class StatusService:
         sport: str,
         correlation_id: str,
         request_body: Mapping[str, object] | None = None,
+        data_locations: Sequence[str] = (),
     ) -> None:
         with self._lock:
             is_batch = run_type is RunType.BATCH_TRAINING
@@ -158,6 +163,7 @@ class StatusService:
                 started_at_millis=_now_millis(),
                 saved_networks=0 if is_batch else None,
                 request_body=dict(request_body) if request_body is not None else None,
+                data_locations=tuple(data_locations),
             )
 
     def record_saved_network(self, correlation_id: str) -> None:

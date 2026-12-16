@@ -4,6 +4,7 @@ import csv
 import gc
 import io
 import logging
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -12,9 +13,12 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from sportsnet.application.management import ManagementService
-from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
-from sportsnet.domain.events import ManagementEventType
+from sportsnet.domain.errors import (
+    NotFoundError,
+    RepositoryError,
+    SimulationCancelled,
+    ValidationError,
+)
 from sportsnet.domain.models import ModelHandle, SeasonData
 from sportsnet.domain.schemas import SportSchema
 from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
@@ -49,7 +53,6 @@ class TournamentService:
         data: TournamentData,
         models: TournamentModels,
         backend: TournamentBackend,
-        management: ManagementService,
         available_tournament_years: Callable[[str], tuple[int, ...]],
         distance_factor: float = 0.0,
         allow_evaluation_years_for_prediction: bool = False,
@@ -64,16 +67,26 @@ class TournamentService:
         self.data = data
         self.models = models
         self.backend = backend
-        self.management = management
         self.available_tournament_years = available_tournament_years
         self.nfl_playoff_results = nfl_playoff_results
         self.distance_factor = distance_factor
         self.allow_evaluation_years_for_prediction = (
             allow_evaluation_years_for_prediction
         )
+        self._active: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
 
     def years(self, sport: str) -> tuple[int, ...]:
         return self.available_tournament_years(sport)
+
+    def cancel(self, run_id: str) -> bool:
+        """Request cancellation of an active simulation. Returns False if not active."""
+        with self._lock:
+            cancellation = self._active.get(run_id)
+        if cancellation is None:
+            return False
+        cancellation.set()
+        return True
 
     def run(self, sport: str, request: Mapping[str, object]) -> str:
         return self.run_counted(sport, request)[0]
@@ -99,13 +112,18 @@ class TournamentService:
             raise ValidationError("network IDs must not be empty")
         schema = self.registry.get(sport)
         correlation_id = str(uuid.uuid4())
-        started = time.monotonic()
-        self.status.start_run(RunType.SIMULATION, schema.sport_id, correlation_id)
-        self.management.create(
-            management_event_type=ManagementEventType.RUN_SIMULATION_START,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message=f"simulation started for {year}",
+        cancellation = threading.Event()
+        with self._lock:
+            self._active[correlation_id] = cancellation
+        self.status.start_run(
+            RunType.SIMULATION,
+            schema.sport_id,
+            correlation_id,
+            request_body={
+                "tournamentYear": year,
+                "networkCount": len(model_ids),
+            },
+            data_locations=_season_locations(self.data, schema.sport_id, year),
         )
         try:
             # Validate all inputs before running model inference.
@@ -122,6 +140,7 @@ class TournamentService:
             total = len(eligible_ids)
             loop_started = time.monotonic()
             for position, model_id in enumerate(eligible_ids, start=1):
+                _raise_if_cancelled(cancellation)
                 completed = position - 1
                 eta_seconds = None
                 if completed > ETA_MIN_COMPLETED_MODELS:
@@ -156,6 +175,7 @@ class TournamentService:
                     _format_duration(elapsed),
                     _format_duration(remaining),
                 )
+            _raise_if_cancelled(cancellation)
             if valid_models == 0:
                 raise ValidationError("no valid persisted models remain for simulation")
             self.status.set_activity(correlation_id, "ranking")
@@ -166,30 +186,24 @@ class TournamentService:
                 valid_models,
                 len(aggregated),
             )
+        except SimulationCancelled:
+            self._release(correlation_id)
+            self.status.end_run(correlation_id, Outcome.CANCELLED)
+            raise
         except Exception:
+            self._release(correlation_id)
             self.status.end_run(correlation_id, Outcome.FAILED)
-            try:
-                self.management.create(
-                    management_event_type=ManagementEventType.EXCEPTION,
-                    sport=schema.sport_id,
-                    correlation_id=correlation_id,
-                    message=f"simulation failed for {year}",
-                )
-            finally:
-                raise
-        self.management.create(
-            management_event_type=ManagementEventType.RUN_SIMULATION_END,
-            sport=schema.sport_id,
-            correlation_id=correlation_id,
-            message=f"simulation completed for {year}",
-            elapsed_time_millis=max(0, int((time.monotonic() - started) * 1000)),
-            additional_context={"modelsUsed": valid_models},
-        )
+            raise
+        self._release(correlation_id)
         self.status.set_result(correlation_id, output)
         self.status.end_run(correlation_id, Outcome.COMPLETED)
         if schema.sport_id.casefold() == "nfl" and self.nfl_playoff_results is not None:
             self._log_nfl_playoff_comparison(year, aggregated, valid_models)
         return output, valid_models
+
+    def _release(self, correlation_id: str) -> None:
+        with self._lock:
+            self._active.pop(correlation_id, None)
 
     def _log_nfl_playoff_comparison(
         self, year: int, scores: Mapping[str, float], networks_used: int
@@ -325,15 +339,21 @@ class TournamentService:
         *,
         log: bool = True,
     ) -> None:
-        self.management.create(
-            management_event_type=ManagementEventType.EXCEPTION,
-            sport=sport,
-            correlation_id=correlation_id,
-            message="tournament model skipped",
-            additional_context={"networkId": model_id, "reason": reason},
-        )
         if log:
             logger.warning("Simulation skipping network %s: %s", model_id, reason)
+
+
+def _season_locations(data: object, sport: str, year: int) -> tuple[str, ...]:
+    """Return the directory holding the tournament year's season data, when exposed."""
+    describe = getattr(data, "season_directory", None)
+    if describe is None:
+        return ()
+    return (describe(sport, year),)
+
+
+def _raise_if_cancelled(cancellation: threading.Event) -> None:
+    if cancellation.is_set():
+        raise SimulationCancelled("simulation cancelled before the next network")
 
 
 def _format_duration(seconds: float) -> str:

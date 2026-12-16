@@ -1,11 +1,10 @@
 import logging
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from sportsnet.config import AppSettings
-from sportsnet.main import _configure_access_logging, _configure_training_logging
+from sportsnet.main import _configure_training_logging
 
 
 def test_batch_iteration_limit_default_and_override(
@@ -21,24 +20,6 @@ def test_training_log_level_defaults_to_info() -> None:
     settings = AppSettings(_env_file=None)
 
     assert settings.training_log_level == "INFO"
-
-
-def test_event_database_defaults_to_resource_root(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("SPORTSNET_EVENT_DATABASE", raising=False)
-    settings = AppSettings(_env_file=None, resource_root=tmp_path)
-
-    assert settings.event_database == tmp_path / "events.sqlite"
-
-
-def test_event_database_override_wins(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("SPORTSNET_EVENT_DATABASE", str(tmp_path / "other.sqlite"))
-    settings = AppSettings(_env_file=None, resource_root=tmp_path)
-
-    assert settings.event_database == tmp_path / "other.sqlite"
 
 
 def test_training_log_level_can_be_set_from_environment(
@@ -62,33 +43,6 @@ def test_access_log_level_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SPORTSNET_ACCESS_LOG_LEVEL", "invalid")
     with pytest.raises(ValidationError):
         AppSettings(_env_file=None)
-
-
-def test_access_logging_filters_only_routine_requests(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    access_logger = logging.getLogger("uvicorn.access")
-    original_level = access_logger.level
-    original_filters = access_logger.filters[:]
-    original_propagate = access_logger.propagate
-    try:
-        access_logger.propagate = True
-        _configure_access_logging("INFO")
-        access_logger.info("routine request")
-        access_logger.warning("access warning")
-        assert [record.getMessage() for record in caplog.records] == ["access warning"]
-
-        caplog.clear()
-        _configure_access_logging("DEBUG")
-        _configure_access_logging("DEBUG")
-        access_logger.info("routine request")
-        assert [
-            (record.levelname, record.getMessage()) for record in caplog.records
-        ] == [("DEBUG", "routine request")]
-    finally:
-        access_logger.filters[:] = original_filters
-        access_logger.setLevel(original_level)
-        access_logger.propagate = original_propagate
 
 
 def test_training_debug_and_batch_info_output_without_existing_logging_handlers(

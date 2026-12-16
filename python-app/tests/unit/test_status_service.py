@@ -155,3 +155,20 @@ def test_concurrent_writers_and_readers_see_consistent_snapshots() -> None:
         thread.join()
 
     assert errors == []
+
+
+def test_simulation_run_reports_request_metadata_and_data_locations() -> None:
+    service = StatusService(port=8287)
+
+    service.start_run(
+        RunType.SIMULATION,
+        "MLB",
+        "corr-sim",
+        request_body={"tournamentYear": 2025, "networkCount": 3},
+        data_locations=["resources/MLB/data"],
+    )
+    run = service.snapshot().to_dict()["runs"][0]
+
+    assert run["requestBody"] == {"tournamentYear": 2025, "networkCount": 3}
+    assert run["dataLocations"] == ["resources/MLB/data"]
+    assert run["savedNetworks"] is None

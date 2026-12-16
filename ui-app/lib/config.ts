@@ -9,7 +9,7 @@ export interface AppConfig {
 
 export type RawConfig = Partial<Record<keyof AppConfig, string | undefined>>;
 
-const DEFAULT_SPORTS = "mlb,nfl,ncaabb,cfb";
+const DEFAULT_SPORTS = "mlb,nfl,ncaabb,cfb,nba";
 
 function blankToDefault(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim();
