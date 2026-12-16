@@ -190,7 +190,14 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
           {run.runType === "SIMULATION" &&
             run.state !== "RUNNING" &&
             run.result &&
-            run.outcome === "COMPLETED" && <RankingTable text={run.result} />}
+            run.outcome === "COMPLETED" &&
+            run.sport !== null && (
+              <RankingTable
+                text={run.result}
+                sport={run.sport}
+                tournamentYear={run.requestBody?.tournamentYear}
+              />
+            )}
         </div>
       ))}
     </div>
