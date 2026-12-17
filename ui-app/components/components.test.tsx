@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ProcessList } from "@/components/ProcessList";
 import { RunTable } from "@/components/RunTable";
 import { RunForm } from "@/components/RunForm";
@@ -56,6 +56,50 @@ describe("ProcessList", () => {
 });
 
 describe("RunTable", () => {
+  it.each([
+    ["SINGLE_TRAINING", "COMPLETED"],
+    ["BATCH_TRAINING", "FAILED"],
+    ["SIMULATION", "CANCELLED"],
+  ] as const)("shows fixed elapsed time for a finished %s run", (runType, outcome) => {
+    render(
+      <RunTable
+        runs={[run({ runType, outcome, state: "IDLE", startedAtMillis: 1000, endedAtMillis: 3726400 })]}
+      />,
+    );
+
+    expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("01:02:05");
+  });
+
+  it("updates elapsed time while running and stops at the end time", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:10Z"));
+      const start = Date.now() - 5000;
+      const { rerender } = render(<RunTable runs={[run({ startedAtMillis: start })]} />);
+      expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("00:00:05");
+
+      act(() => vi.advanceTimersByTime(2000));
+      expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("00:00:07");
+
+      rerender(
+        <RunTable
+          runs={[run({ state: "IDLE", outcome: "COMPLETED", startedAtMillis: start, endedAtMillis: start + 6500 })]}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(2000));
+      expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("00:00:06");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a dash when a timestamp is unavailable", () => {
+    const { rerender } = render(<RunTable runs={[run({ startedAtMillis: null })]} />);
+    expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("—");
+    rerender(<RunTable runs={[run({ state: "IDLE", endedAtMillis: null })]} />);
+    expect(screen.getByText("Elapsed time").nextElementSibling?.textContent).toBe("—");
+  });
+
   it("shows each run's fields", () => {
     render(
       <RunTable
