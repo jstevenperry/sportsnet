@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RankingTable } from "@/components/RankingTable";
 import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
@@ -20,6 +20,14 @@ function formatDuration(totalSeconds: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+function formatElapsed(run: RunStatus, now: number): string {
+  const end = run.state === "RUNNING" ? now : run.endedAtMillis;
+  if (typeof run.startedAtMillis !== "number" || typeof end !== "number") {
+    return "—";
+  }
+  return formatDuration(Math.floor((end - run.startedAtMillis) / 1000));
+}
+
 function formatMetadataValue(value: unknown): string {
   if (typeof value === "object" && value !== null) {
     return JSON.stringify(value);
@@ -28,10 +36,18 @@ function formatMetadataValue(value: unknown): string {
 }
 
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
+  const [now, setNow] = useState(() => Date.now());
+  const busy = runs.some((run) => run.state === "RUNNING");
+
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+
   if (runs.length === 0) {
     return <p>No runs on this process.</p>;
   }
-  const busy = runs.some((run) => run.state === "RUNNING");
   const newestFirst = [...runs].sort(
     (a, b) => (b.startedAtMillis ?? 0) - (a.startedAtMillis ?? 0),
   );
@@ -107,6 +123,10 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 "—"
               )}
             </dd>
+          </div>
+          <div>
+            <dt>Elapsed time</dt>
+            <dd>{formatElapsed(run, now)}</dd>
           </div>
           {run.endedAtMillis !== null && run.endedAtMillis !== undefined && (
             <div>
