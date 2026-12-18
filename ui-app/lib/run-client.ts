@@ -1,5 +1,7 @@
 import type { RunType } from "@/lib/types";
 
+type TrainingRunType = Exclude<RunType, "DOWNLOAD">;
+
 export type RunResult =
   | {
       ok: true;
@@ -20,12 +22,12 @@ interface StartRunInput {
   baseUrl: string;
   port: number;
   sport: string;
-  runType: RunType;
+  runType: TrainingRunType;
   body: Record<string, unknown>;
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
-const ROUTES: Record<RunType, { path: string; expectedStatus: number }> = {
+const ROUTES: Record<TrainingRunType, { path: string; expectedStatus: number }> = {
   SINGLE_TRAINING: { path: "networks", expectedStatus: 200 },
   BATCH_TRAINING: { path: "networks/batch", expectedStatus: 202 },
   SIMULATION: { path: "simulations", expectedStatus: 200 },

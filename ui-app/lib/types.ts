@@ -1,6 +1,6 @@
 export type RunState = "RUNNING" | "IDLE";
 
-export type RunType = "SINGLE_TRAINING" | "BATCH_TRAINING" | "SIMULATION";
+export type RunType = "SINGLE_TRAINING" | "BATCH_TRAINING" | "SIMULATION" | "DOWNLOAD";
 
 export type RunOutcome = "COMPLETED" | "FAILED" | "CANCELLED";
 

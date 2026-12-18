@@ -18,6 +18,7 @@ class RunType(Enum):
     SINGLE_TRAINING = "SINGLE_TRAINING"
     BATCH_TRAINING = "BATCH_TRAINING"
     SIMULATION = "SIMULATION"
+    DOWNLOAD = "DOWNLOAD"
 
 
 class Outcome(Enum):
