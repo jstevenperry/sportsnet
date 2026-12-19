@@ -30,6 +30,28 @@ def _write_data(root: Path, year: int) -> None:
                 row = [str(label + index + 1) for index in range(28)]
                 row[1] = f"Team {label}"
                 writer.writerow(row)
+    for label in range(6):
+        team = {"abbreviation": f"T{label}", "full_name": f"Team {label}"}
+        opponent = {"abbreviation": "OPP", "full_name": "Opponent"}
+        games = [
+            {
+                "status_state": "final",
+                "home_team": team,
+                "visitor_team": opponent,
+                "home_team_score": 14,
+                "visitor_team_score": 7,
+            },
+            {
+                "status_state": "final",
+                "home_team": opponent,
+                "visitor_team": team,
+                "home_team_score": 10,
+                "visitor_team_score": 3,
+            },
+        ]
+        (directory / f"games_T{label}.json").write_text(
+            json.dumps({"data": games}), encoding="utf-8"
+        )
     if year <= 2022:
         with (directory / "tournament_result.csv").open(
             "w", newline="", encoding="utf-8"
@@ -55,7 +77,7 @@ def _request() -> dict:
         "yearsToEvaluateNetwork": [2020],
         "numberOfBatchIterations": 1,
         "networkStructureAlgorithm": "USER_DEFINED",
-        "networkLayout": "46x8x6",
+        "networkLayout": "48x8x6",
         "maxNumberOfTrainingEpochs": 1,
         "networkEvaluationIndex": 1,
         "maxNetworkError": 1,
@@ -72,7 +94,7 @@ def test_nfl_train_persist_and_simulate(nfl_client: TestClient) -> None:
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["networkSaved"] is True
-    assert result["numberOfInputs"] == 46
+    assert result["numberOfInputs"] == 48
     assert result["numberOfOutputs"] == 6
     model_id = result["networkId"]
     assert nfl_client.get("/nfl/networks/summary").json()["totalNetworks"] == 1
@@ -104,6 +126,21 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
                 row = [str(label + index + 1) for index in range(28)]
                 row[1] = f"Team {label}"
                 writer.writerow(row)
+    for label in range(6, 10):
+        team = {"abbreviation": f"T{label}", "full_name": f"Team {label}"}
+        opponent = {"abbreviation": "OPP", "full_name": "Opponent"}
+        games = [
+            {
+                "status_state": "final",
+                "home_team": team,
+                "visitor_team": opponent,
+                "home_team_score": 14,
+                "visitor_team_score": 7,
+            }
+        ]
+        (directory / f"games_T{label}.json").write_text(
+            json.dumps({"data": games}), encoding="utf-8"
+        )
     games = [
         ("WildCard", 0, 1),
         ("WildCard", 2, 3),
@@ -123,8 +160,15 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
             writer = csv.writer(stream)
             writer.writerow(
                 [
-                    "Week", "Day", "Date", "Winner/tie", "",
-                    "Loser/tie", "Date", "PtsW", "PtsL",
+                    "Week",
+                    "Day",
+                    "Date",
+                    "Winner/tie",
+                    "",
+                    "Loser/tie",
+                    "Date",
+                    "PtsW",
+                    "PtsL",
                 ]
             )
             for round_name, winner, loser in games:
@@ -133,8 +177,15 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
                     winner_name = "Unknown Team"
                 writer.writerow(
                     [
-                        round_name, "Sun", "2000-01-01", winner_name, "",
-                        f"Team {loser}", "", 3, 1,
+                        round_name,
+                        "Sun",
+                        "2000-01-01",
+                        winner_name,
+                        "",
+                        f"Team {loser}",
+                        "",
+                        3,
+                        1,
                     ]
                 )
     trained = nfl_client.post("/nfl/networks", json=_request())
@@ -245,9 +296,7 @@ def test_nfl_batch_uses_shared_training(nfl_client: TestClient, tmp_path: Path) 
     networks = nfl_client.get("/nfl/networks").json()
     assert len(networks) == 1
     model_id = networks[0]["networkId"]
-    manifest_path = (
-        tmp_path / "resources" / "Networks" / "NFL" / f"{model_id}.json"
-    )
+    manifest_path = tmp_path / "resources" / "Networks" / "NFL" / f"{model_id}.json"
     manifest = json.loads(manifest_path.read_text())
     assert manifest["smoothing"] == {"training": True, "evaluation": True}
 

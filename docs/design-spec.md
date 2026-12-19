@@ -127,7 +127,7 @@ Notable observed behavior to account for:
 - MLB season statistics are declared for 2009–2023 and participant/training
   years for 2010–2022.
 - NFL season statistics cover 2009–2023 and participant/training data covers
-  2009–2022; its specified model schema has 46 inputs and six output classes.
+  2009–2022; its specified model schema has 48 inputs (46 CSV-derived plus home and away win/loss ratios from BDL games files) and six output classes.
 - Multiple NCAA tournament plugin classes exist, but the active service
   registers only the 2024 ranking plugin. MLB registers 2009 and 2023 ranking
   plugins. A plugin class existing in source does not mean its year is

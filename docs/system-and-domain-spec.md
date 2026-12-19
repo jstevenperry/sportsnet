@@ -118,7 +118,7 @@ Current source-specific module baselines:
 |---|---:|---:|---|---|---|
 | NCAA men's basketball (`NCAABB`) | 64 | 7 | 2009–2018, 2020–2024 | 2010–2018, 2020–2023 | 2024 ranking |
 | MLB (`mlb`) | 78 | 6 | 2009–2023 | 2010–2022 | 2009 and 2023 ranking |
-| NFL (`nfl`) | 46 | 6 | 2009–2023 | 2009–2022 | 2009, 2021–2023 ranking |
+| NFL (`nfl`) | 48 | 6 | 2009–2023 | 2009–2022 | 2009, 2021–2023 ranking |
 
 MLB composes batting, pitching, and fielding CSVs into one team-season record.
 Its respective input row widths are 29, 36, and 19 fields, each with one
@@ -454,7 +454,8 @@ missing labels, and invalid or non-finite numeric values. Exclude
 provider-defined aggregate rows. Blank numeric season values are zero;
 percentage fields accept a trailing `%` without dividing by 100.
 
-The ordered `nfl-season-v1` schema contains 46 inputs. The following column
+The ordered `nfl-season-v2` schema contains 48 inputs: the 46 CSV-derived
+inputs below, followed by two games-derived inputs. The following column
 indices are zero-based, and team name is column 1 in each season file:
 
 | Group | Ordered feature names | Source columns |
@@ -465,7 +466,27 @@ indices are zero-based, and team name is column 1 in each season file:
 Neither defense column 17 nor column 20 is a model input; rushing yards
 allowed per attempt is not included in the schema. Offense and defense remain
 separate inputs, including the offensive rushing-yards-per-attempt value.
-The label is separate from the 46 input values. The six output classes are
+
+Games-derived inputs (2): `homeWinLossRatio` and `awayWinLossRatio`. They are
+computed per team, not per game, from the team's BDL games file
+`games_<ABBR>.json` in the season year directory (`<resource-root>/NFL/data/<year>/`).
+The file's `data` array lists every game the team played that season. The
+team's canonical name is read from the `full_name` field of its games, then
+canonicalized with the same aliases as the CSV names. Only games with
+`status_state` equal to `final` are counted. A game is a win for the team when
+its score is higher than the opponent's; ties are not wins or losses in the
+NFL and are excluded from both counts. Scores must be integers for final games.
+
+- `homeWinLossRatio` = W / (W + L) over final games where the team is the home team.
+- `awayWinLossRatio` = W / (W + L) over final games where the team is the visitor.
+- If W + L is 0 for a side, that value is `0.0`.
+
+A team in the CSV data without a games file is an error. These inputs are
+calculated after the CSV season data is read and before each training run,
+and are appended to each team's feature vector for both training and
+tournament data.
+
+The label is separate from the 48 input values. The six output classes are
 ordered integer playoff-victory labels `0` through `5`; validate labels and
 the actual authorized participant data against that range.
 

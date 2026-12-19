@@ -8,11 +8,15 @@ from pathlib import Path
 
 from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.models import SeasonData, TournamentParticipant
+from sportsnet.sports.games import read_team_games_ratios
 from sportsnet.sports.nfl.module import NFL
 
 _OFFENSE_COLUMNS = (3, 4, 6, 5, *range(7, 28))
 _DEFENSE_COLUMNS = (3, 4, 7, 6, 5, 9, 10, *range(12, 17), 18, 19, *range(21, 28))
 _ALIASES = {
+    "Oakland Raiders": "Las Vegas Raiders",
+    "San Diego Chargers": "Los Angeles Chargers",
+    "St Louis Rams": "Los Angeles Rams",
     "Washington Redskins": "Washington Commanders",
     "Washington Football Team": "Washington Commanders",
 }
@@ -157,8 +161,19 @@ def load_nfl_season(
             f"missing from {filenames[0]}: {sorted(set(defense) - set(offense))}; "
             f"missing from {filenames[1]}: {sorted(set(offense) - set(defense))}"
         )
+    ratios = read_team_games_ratios(
+        directory, lambda name: canonicalize_team(name, aliases)
+    )
+    missing_games = sorted(set(offense) - set(ratios))
+    if missing_games:
+        raise ValidationError(
+            f"{directory} for year {year}: missing games file for teams: "
+            f"{missing_games}"
+        )
     return {
-        team: SeasonData("nfl", year, team, offense[team] + defense[team])
+        team: SeasonData(
+            "nfl", year, team, offense[team] + defense[team] + ratios[team]
+        )
         for team in sorted(offense)
     }
 

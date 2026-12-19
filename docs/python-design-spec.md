@@ -223,8 +223,10 @@ MUST be implemented verbatim. In particular:
 - MLB uses `mlb-season-v1`, 78 ordered inputs, and six declared outputs;
   validate actual label range/order against fixtures and data. Map the
   `errors` feature from CSV `E`, not `#Fld`.
-- NFL uses `nfl-season-v1`, 46 ordered inputs, and output classes
-  `[0, 1, 2, 3, 4, 5]`. Its offense and defense files each have two headers
+- NFL uses `nfl-season-v2`, 48 ordered inputs (46 CSV-derived plus
+  `homeWinLossRatio` and `awayWinLossRatio` from BDL games files), and output
+  classes `[0, 1, 2, 3, 4, 5]`. The games reader is sport-neutral and lives in
+  `sports/games.py`; NFL is the first sport to use it. Its offense and defense files each have two headers
   and 28 fields per data row. Defense columns 17 and 20 are not model inputs.
   Participant files have one header and two fields per data row; join both
   season files and participants by canonical team name in the same year.
@@ -867,7 +869,9 @@ integration layers.
 - exact NCAA 64-feature order/indexes, duplicate index 21, seven classes;
 - exact MLB 78-feature order, six outputs, `E` to errors mapping, alias
   canonicalization, and row merges;
-- exact NFL 46-feature order and source indices, six classes, excluded
+- exact NFL 48-feature order, source indices, and home/away ratio rules
+  (final games only, zero when W + L is 0, missing games file is an error),
+  six classes, excluded
   defense columns, Washington aliases, and complete offense/defense joins;
 - parser behavior for documented CSV contracts, optional fields, and
   provider-defined aggregate rows using synthetic fixtures;
