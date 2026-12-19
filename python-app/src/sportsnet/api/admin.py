@@ -22,7 +22,7 @@ def create_admin_router(downloads: DownloadService) -> APIRouter:
                 description="Comma-separated years (e.g. 2008,2009) or ALL.",
             ),
         ],
-        season_type: Annotated[int, Query(ge=1)] = 2,
+        season_type: str | None = None,
     ) -> dict[str, Any] | JSONResponse:
         seasons = downloads.parse_seasons(season)
         try:

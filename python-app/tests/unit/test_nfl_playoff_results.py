@@ -65,10 +65,7 @@ def test_bracket_advances_predictions_not_actual_winners(tmp_path: Path) -> None
     scores = {team: float(len(names) - index) for index, team in enumerate(names)}
     comparison = _nfl_playoff_comparison(scores, games)
     bracket = comparison.split("  Separate retrospective accuracy", 1)[0]
-    assert (
-        "Super Bowl: Team G (#7) vs Team A (#1) -> Team A [WRONG]"
-        in bracket
-    )
+    assert "Super Bowl: Team G (#7) vs Team A (#1) -> Team A [WRONG]" in bracket
     assert (
         "Conference Championship: Team C (#3) vs Team A (#1) -> Team A [WRONG]"
     ) in bracket

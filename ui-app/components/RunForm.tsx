@@ -10,9 +10,9 @@ import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
 import {
   ALL_SEASONS,
-  DEFAULT_SEASON_TYPE,
-  SEASON_TYPES,
+  defaultSeasonTypeFor,
   downloadYearOptions,
+  seasonTypesFor,
   startDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
@@ -51,7 +51,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [result, setResult] = useState<RunResult | null>(null);
   const [pending, setPending] = useState(false);
   const [downloadYears, setDownloadYears] = useState<string[]>([]);
-  const [downloadSeasonType, setDownloadSeasonType] = useState(DEFAULT_SEASON_TYPE);
+  const [downloadSeasonType, setDownloadSeasonType] = useState(defaultSeasonTypeFor(sports[0] ?? ""));
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
@@ -187,7 +187,14 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
         <div className="controls">
         <label>
           Sport{" "}
-          <select value={sport} onChange={(e) => setSport(e.target.value)}>
+          <select
+            value={sport}
+            onChange={(e) => {
+              setSport(e.target.value);
+              setDownloadSeasonType(defaultSeasonTypeFor(e.target.value));
+            }}
+          >
+
             {sports.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -217,7 +224,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           <fieldset>
             <legend>Season type (required)</legend>
             <div className="year-options">
-              {SEASON_TYPES.map((type) => (
+              {seasonTypesFor(sport).map((type) => (
                 <label key={type.value}>
                   <input
                     type="radio"

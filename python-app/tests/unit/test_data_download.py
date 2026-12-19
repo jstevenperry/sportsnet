@@ -449,6 +449,378 @@ def test_validation_failure_stops_job_and_writes_nothing_for_team(
     assert not (tmp_path / "NFL" / "data" / "2008" / "games_MIA.json").exists()
 
 
+def nba_team(team_id: int, abbreviation: str) -> dict[str, Any]:
+    return {
+        "id": team_id,
+        "conference": "East",
+        "division": "Atlantic",
+        "city": "Testville",
+        "name": "Team",
+        "full_name": f"Testville Team {abbreviation}",
+        "abbreviation": abbreviation,
+    }
+
+
+def nba_game(
+    *,
+    game_id: int,
+    season: int,
+    postseason: bool,
+    home: dict[str, Any],
+    visitor: dict[str, Any],
+) -> dict[str, Any]:
+    quarters = {
+        f"{side}_{name}": None
+        for side in ("home", "visitor")
+        for name in ("q1", "q2", "q3", "q4", "ot1", "ot2", "ot3")
+    }
+    return {
+        "id": game_id,
+        "date": "2008-10-29T00:00:00.000Z",
+        "datetime": "2008-10-29T00:00:00.000Z",
+        "season": season,
+        "postseason": postseason,
+        "status": "Final",
+        "status_state": "post",
+        "home_team": home,
+        "visitor_team": visitor,
+        "home_team_score": 100,
+        "visitor_team_score": 90,
+        **quarters,
+    }
+
+
+def nba_games_body(
+    *,
+    season: int,
+    team_abbr: str,
+    team_id: int,
+    next_cursor: int | None = None,
+) -> dict[str, Any]:
+    home = nba_team(team_id, team_abbr)
+    visitor = nba_team(team_id + 100, "OPP")
+    return {
+        "data": [
+            nba_game(
+                game_id=team_id * 10,
+                season=season,
+                postseason=False,
+                home=home,
+                visitor=visitor,
+            )
+        ],
+        "meta": {"next_cursor": next_cursor, "per_page": 100},
+    }
+
+
+def test_nba_keeps_active_teams_and_requests_full_season(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    teams = {
+        "data": [
+            nba_team(1, "ATL"),
+            nba_team(2, "BOS"),
+            nba_team(30, "WAS"),
+            nba_team(42, "WAS"),
+            nba_team(50, "DN"),
+            nba_team(2852, "MTA"),
+            nba_team(4533, "MTA"),
+        ]
+    }
+
+    def games(request: httpx.Request) -> httpx.Response:
+        team_id = team_id_of(request)
+        abbr = {1: "ATL", 2: "BOS", 30: "WAS"}[team_id]
+        return json_response(
+            nba_games_body(season=2008, team_abbr=abbr, team_id=team_id)
+        )
+
+    handler = router(lambda: json_response(teams), games, recorder, clock)
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    assert recorder.paths() == [
+        "/nba/v1/teams",
+        "/nba/v1/games",
+        "/nba/v1/games",
+        "/nba/v1/games",
+    ]
+    teams_file = tmp_path / "NBA" / "data" / "teams.json"
+    kept = json.loads(teams_file.read_text())["data"]
+    assert [entry["id"] for entry in kept] == [1, 2, 30]
+    _, games_request = recorder.requests[1]
+    assert games_request.url.params.get_list("per_page") == ["100"]
+    assert games_request.url.params.get_list("season_types[]") == ["regular"]
+
+    assert (tmp_path / "NBA" / "data" / "2008" / "games_BOS.json").is_file()
+    assert (tmp_path / "NBA" / "data" / "2008" / "games_WAS.json").is_file()
+
+
+def test_nba_follows_next_cursor_and_writes_all_pages(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+
+    def games(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("cursor") == "25":
+            second = nba_games_body(season=2008, team_abbr="ATL", team_id=1)
+            second["data"][0]["id"] = 999
+            return json_response(second)
+        return json_response(
+            nba_games_body(season=2008, team_abbr="ATL", team_id=1, next_cursor=25)
+        )
+
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "ATL")]}),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    games_requests = [
+        req for _, req in recorder.requests if req.url.path == "/nba/v1/games"
+    ]
+    assert len(games_requests) == 2
+    assert games_requests[0].url.params.get_list("cursor") == []
+    assert games_requests[1].url.params.get_list("cursor") == ["25"]
+    assert games_requests[1].url.params.get_list("per_page") == ["100"]
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2008" / "games_ATL.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [10, 999]
+    assert written["meta"]["next_cursor"] is None
+
+
+def test_nba_logs_each_follow_up_page_with_cursor(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+
+    def games(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("cursor") == "25":
+            return json_response(
+                nba_games_body(season=2008, team_abbr="ATL", team_id=1)
+            )
+        return json_response(
+            nba_games_body(season=2008, team_abbr="ATL", team_id=1, next_cursor=25)
+        )
+
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "ATL")]}),
+        games,
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+
+    job = service.start("nba", 2008)
+    wait_for_job(service, job.job_id)
+
+    assert "fetching page season=2008 abbreviation=ATL cursor=25" in caplog.text
+    assert "cursor=None" not in caplog.text
+
+
+def test_nba_repeated_next_cursor_fails_without_writing_file(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "ATL")]}),
+        lambda request: json_response(
+            nba_games_body(season=2008, team_abbr="ATL", team_id=1, next_cursor=25)
+        ),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "failed"
+    assert "ATL" in str(snapshot["lastError"])
+    assert not (tmp_path / "NBA" / "data" / "2008" / "games_ATL.json").exists()
+
+
+def test_nba_skips_postseason_flagged_game_in_regular_season(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    home = nba_team(1, "CHA")
+    visitor = nba_team(101, "OPP")
+    flagged = nba_game(
+        game_id=900, season=2000, postseason=True, home=home, visitor=visitor
+    )
+    regular = nba_game(
+        game_id=901, season=2000, postseason=False, home=home, visitor=visitor
+    )
+    body = {"data": [flagged, regular], "meta": {"next_cursor": None, "per_page": 100}}
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "CHA")]}),
+        lambda request: json_response(body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2000)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2000" / "games_CHA.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [901]
+
+
+def test_nba_sends_season_type_name_and_keeps_matching_games(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    home = nba_team(1, "CHA")
+    visitor = nba_team(101, "OPP")
+    body = {
+        "data": [
+            nba_game(
+                game_id=900, season=2008, postseason=True, home=home, visitor=visitor
+            ),
+            nba_game(
+                game_id=901, season=2008, postseason=False, home=home, visitor=visitor
+            ),
+        ],
+        "meta": {"next_cursor": None, "per_page": 100},
+    }
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "CHA")]}),
+        lambda request: json_response(body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008, "playoffs")
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    _, games_request = recorder.requests[1]
+    assert games_request.url.params.get_list("season_types[]") == ["playoffs"]
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [900]
+
+
+def test_nba_playin_game_must_be_postseason(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    home = nba_team(1, "CHA")
+    visitor = nba_team(101, "OPP")
+    body = {
+        "data": [
+            nba_game(
+                game_id=950, season=2008, postseason=False, home=home, visitor=visitor
+            ),
+            nba_game(
+                game_id=951, season=2008, postseason=True, home=home, visitor=visitor
+            ),
+        ],
+        "meta": {"next_cursor": None, "per_page": 100},
+    }
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "CHA")]}),
+        lambda request: json_response(body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008, "playin")
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [951]
+
+
+def test_nba_rejects_integer_season_type(tmp_path: Path) -> None:
+    clock = FakeClock()
+    service = make_service(
+        tmp_path,
+        router(
+            lambda: json_response({}), lambda r: json_response({}), Recorder(), clock
+        ),
+        clock,
+    )
+
+    with pytest.raises(SportsnetError):
+        service.start("nba", 2008, 2)
+
+
+def test_nfl_rejects_season_type_name(tmp_path: Path) -> None:
+    clock = FakeClock()
+    service = make_service(
+        tmp_path,
+        router(
+            lambda: json_response({}), lambda r: json_response({}), Recorder(), clock
+        ),
+        clock,
+    )
+
+    with pytest.raises(SportsnetError):
+        service.start("nfl", 2008, "regular")
+
+
+def test_nba_team_requires_city_not_location(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    located = nba_team(1, "ATL")
+    del located["city"]
+    located["location"] = "Testville"
+    handler = router(
+        lambda: json_response({"data": [located]}),
+        lambda request: json_response(
+            nba_games_body(season=2008, team_abbr="ATL", team_id=1)
+        ),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "failed"
+    assert not (tmp_path / "NBA" / "data" / "teams.json").exists()
+
+
+def test_nba_game_without_nfl_only_fields_is_accepted(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "ATL")]}),
+        lambda request: json_response(
+            nba_games_body(season=2008, team_abbr="ATL", team_id=1)
+        ),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008)
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    assert (tmp_path / "NBA" / "data" / "2008" / "games_ATL.json").is_file()
+
+
 def test_game_must_include_requested_team(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()

@@ -74,6 +74,23 @@ def test_team_name_canonicalization_strips_playoff_marker() -> None:
         canonicalize_team("*")
 
 
+@pytest.mark.parametrize(
+    ("historical", "current"),
+    [
+        ("New Jersey Nets", "Brooklyn Nets"),
+        ("New Orleans Hornets", "New Orleans Pelicans"),
+        ("Charlotte Bobcats", "Charlotte Hornets"),
+        ("LA Clippers", "Los Angeles Clippers"),
+    ],
+)
+def test_team_name_aliases_map_to_sportsreference_name(
+    historical: str, current: str
+) -> None:
+    assert canonicalize_team(historical) == current
+    assert canonicalize_team(f"{historical}*") == current
+    assert canonicalize_team(current) == current
+
+
 def test_season_loader_joins_files_and_derives_advanced_features(
     tmp_path: Path,
 ) -> None:

@@ -2,7 +2,6 @@ import type { FetchLike } from "@/lib/types";
 
 export const ALL_SEASONS = "ALL";
 export const FIRST_DOWNLOAD_YEAR = 2000;
-export const DEFAULT_SEASON_TYPE = 2;
 // Must match the default in python-app/src/sportsnet/adapters/balldontlie.py.
 export const DOWNLOAD_REQUEST_INTERVAL_SECONDS = 15;
 
@@ -11,10 +10,36 @@ export function downloadEtaSeconds(current: number, total: number): number {
   return (Math.max(0, total - current) + 1) * DOWNLOAD_REQUEST_INTERVAL_SECONDS;
 }
 
-export const SEASON_TYPES: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 1, label: "Preseason (1)" },
-  { value: 2, label: "Regular season (2)" },
-  { value: 3, label: "Postseason (3)" },
+export const SEASON_TYPES_BY_SPORT: Readonly<
+  Record<string, ReadonlyArray<{ value: string; label: string }>>
+> = {
+  NFL: [
+    { value: "1", label: "Preseason (1)" },
+    { value: "2", label: "Regular season (2)" },
+    { value: "3", label: "Postseason (3)" },
+  ],
+  NBA: [
+    { value: "preseason", label: "Preseason" },
+    { value: "regular", label: "Regular season" },
+    { value: "ist", label: "In-season tournament" },
+    { value: "playin", label: "Play-in" },
+    { value: "playoffs", label: "Playoffs" },
+  ],
+};
+
+export function seasonTypesFor(
+  sport: string,
+): ReadonlyArray<{ value: string; label: string }> {
+  return SEASON_TYPES_BY_SPORT[sport.toUpperCase()] ?? SEASON_TYPES_BY_SPORT.NFL;
+}
+
+export function defaultSeasonTypeFor(sport: string): string {
+  return sport.toUpperCase() === "NBA" ? "regular" : "2";
+}
+
+export const SEASON_TYPE_LABELS: ReadonlyArray<{ value: string; label: string }> = [
+  ...SEASON_TYPES_BY_SPORT.NFL,
+  ...SEASON_TYPES_BY_SPORT.NBA,
 ];
 
 export interface DownloadFailedTeam {
@@ -55,13 +80,13 @@ export async function startDownload(
   port: number,
   sport: string,
   seasons: string[],
-  seasonType: number,
+  seasonType: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<DownloadStartResult> {
   const params = new URLSearchParams({
     sport,
     season: seasonParam(seasons),
-    season_type: String(seasonType),
+    season_type: seasonType,
   });
   let response: Response;
   try {

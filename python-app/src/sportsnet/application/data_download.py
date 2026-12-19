@@ -33,6 +33,13 @@ logger = logging.getLogger(__name__)
 LISTED_STATUS_CODES = frozenset({400, 401, 404, 406, 429, 500, 503})
 MAX_RETRIES = 2
 SEASON_TYPE_POSTSEASON = 3
+NBA_SEASON_TYPE_POSTSEASON = {
+    "preseason": False,
+    "regular": False,
+    "ist": False,
+    "playin": True,
+    "playoffs": True,
+}
 NO_DATA_FILE = "NO_DATA"
 ALL_SEASONS_TOKEN = "ALL"
 ALL_SEASONS_FIRST_YEAR = 2000
@@ -40,7 +47,106 @@ MIN_SEASON_YEAR = 1900
 MAX_SEASON_YEAR = 2100
 _SPORT_PATTERN = re.compile(r"^[A-Za-z]+$")
 _ABBREVIATION_PATTERN = re.compile(r"^[A-Za-z0-9]+$")
-_TEAM_STRING_FIELDS = ("conference", "division", "location", "name", "full_name")
+
+
+@dataclass(frozen=True)
+class _SportRules:
+    team_string_fields: tuple[str, ...]
+    game_fields: tuple[tuple[str, type], ...]
+    side_keys: tuple[str, str]
+    period_names: tuple[str, ...]
+    active_team_ids: frozenset[int] | None = None
+    page_size: int | None = None
+    skip_postseason_mismatch: bool = False
+
+
+_NFL_RULES = _SportRules(
+    team_string_fields=("conference", "division", "location", "name", "full_name"),
+    game_fields=(("venue", str), ("summary", str), ("week", int)),
+    side_keys=("home_team", "visitor_team"),
+    period_names=("q1", "q2", "q3", "q4", "ot"),
+)
+_NBA_RULES = _SportRules(
+    team_string_fields=("conference", "division", "city", "name", "full_name"),
+    game_fields=(),
+    side_keys=("home", "visitor"),
+    period_names=("q1", "q2", "q3", "q4", "ot1", "ot2", "ot3"),
+    active_team_ids=frozenset(range(1, 31)),
+    page_size=100,
+    skip_postseason_mismatch=True,
+)
+
+
+def _rules_for(sport: str) -> _SportRules:
+    return _NBA_RULES if sport.upper() == "NBA" else _NFL_RULES
+
+
+def _resolve_season_type(sport: str, season_type: int | str | None) -> int | str:
+    """Return the season type in the form the sport's API expects.
+
+    NBA takes a name (for example "regular"). NFL takes an integer.
+    """
+    if sport.upper() == "NBA":
+        if season_type is None:
+            return "regular"
+        if isinstance(season_type, str) and season_type in NBA_SEASON_TYPE_POSTSEASON:
+            return season_type
+        raise SportsnetError(
+            f"invalid NBA season type: {season_type!r} "
+            f"(expected one of {', '.join(NBA_SEASON_TYPE_POSTSEASON)})"
+        )
+    if season_type is None:
+        return 2
+    if isinstance(season_type, str) and season_type.isdigit():
+        season_type = int(season_type)
+    if isinstance(season_type, int) and not isinstance(season_type, bool):
+        if season_type >= 1:
+            return season_type
+    raise SportsnetError(f"invalid NFL season type: {season_type!r}")
+
+
+def _expected_postseason(season_type: int | str) -> bool:
+    if isinstance(season_type, str):
+        return NBA_SEASON_TYPE_POSTSEASON[season_type]
+    return season_type == SEASON_TYPE_POSTSEASON
+
+
+def _drop_postseason_mismatches(
+    body: dict[str, Any], expect_postseason: bool, rules: _SportRules
+) -> tuple[dict[str, Any], list[Any]]:
+    """Remove games whose postseason flag contradicts the requested season type.
+
+    Only games with a boolean flag are removed. Other malformed games are left
+    for validation to reject.
+    """
+    data = body.get("data")
+    if not rules.skip_postseason_mismatch or not isinstance(data, list):
+        return body, []
+    kept: list[Any] = []
+    dropped: list[Any] = []
+    for game in data:
+        flag = game.get("postseason") if isinstance(game, dict) else None
+        if isinstance(flag, bool) and flag != expect_postseason:
+            dropped.append(game.get("id"))
+        else:
+            kept.append(game)
+    if not dropped:
+        return body, []
+    return {**body, "data": kept}, dropped
+
+
+def _filter_active_teams(body: dict[str, Any], rules: _SportRules) -> dict[str, Any]:
+    data = body.get("data")
+    if rules.active_team_ids is None or not isinstance(data, list):
+        return body
+    kept = [
+        item
+        for item in data
+        if isinstance(item, dict)
+        and isinstance(item.get("id"), int)
+        and item["id"] in rules.active_team_ids
+    ]
+    return {**body, "data": kept}
 
 
 class MissingApiTokenError(SportsnetError):
@@ -115,7 +221,7 @@ class DownloadJob:
     job_id: str
     sport: str
     seasons: list[int]
-    season_type: int
+    season_type: int | str
     state: JobState = JobState.RUNNING
     files_written: int = 0
     failed_requests: int = 0
@@ -194,14 +300,20 @@ class DownloadService:
     def parse_seasons(self, raw: str) -> list[int]:
         return parse_seasons(raw, self._today())
 
-    def start(self, sport: str, season: int, season_type: int = 2) -> DownloadJob:
+    def start(
+        self, sport: str, season: int, season_type: int | str | None = None
+    ) -> DownloadJob:
         return self.start_seasons(sport, [season], season_type)
 
     def start_seasons(
-        self, sport: str, seasons: Sequence[int], season_type: int = 2
+        self,
+        sport: str,
+        seasons: Sequence[int],
+        season_type: int | str | None = None,
     ) -> DownloadJob:
         if not _SPORT_PATTERN.fullmatch(sport):
             raise SportsnetError(f"invalid sport: {sport!r}")
+        season_type = _resolve_season_type(sport, season_type)
         if not self._api_token:
             raise MissingApiTokenError("BALLDONTLIE_API_TOKEN is not set")
         with self._lock:
@@ -249,7 +361,7 @@ class DownloadService:
     def _run(self, job: DownloadJob) -> None:
         job.started_at = self._clock()
         logger.info(
-            "download job %s started sport=%s seasons=%s season_type=%d",
+            "download job %s started sport=%s seasons=%s season_type=%s",
             job.job_id,
             job.sport,
             ",".join(str(season) for season in job.seasons),
@@ -323,7 +435,15 @@ class DownloadService:
         )
         if teams_response is None:
             raise _StopRun(f"teams request failed after retries: {job.last_error}")
-        teams = _validate_teams(_parse_json(teams_response, None))
+        rules = _rules_for(job.sport)
+        teams_body = _parse_json(teams_response, None)
+        filtered_body = _filter_active_teams(teams_body, rules)
+        teams = _validate_teams(filtered_body, rules)
+        teams_content = (
+            teams_response.content
+            if filtered_body is teams_body
+            else json.dumps(filtered_body).encode()
+        )
         with job._lock:
             job.progress_total = len(teams) * len(job.seasons)
         logger.info(
@@ -335,7 +455,7 @@ class DownloadService:
         teams_path = sport_data_dir / "teams.json"
         if teams_path.exists():
             existing = teams_path.read_bytes()
-            differences = _teams_differences(existing, teams_response.content)
+            differences = _teams_differences(existing, teams_content)
             if differences:
                 archived = sport_data_dir / f"teams.json.{self._today():%Y%m%d}"
                 _write_atomic(archived, existing)
@@ -345,7 +465,7 @@ class DownloadService:
                 )
             logger.info("teams data matches existing %s; file unchanged", teams_path)
         else:
-            _write_atomic(teams_path, teams_response.content)
+            _write_atomic(teams_path, teams_content)
             with job._lock:
                 job.files_written += 1
             logger.info("wrote file %s", teams_path)
@@ -360,7 +480,7 @@ class DownloadService:
         season: int,
         teams: list[tuple[int, str]],
     ) -> None:
-        api_sport = job.sport.lower()
+        rules = _rules_for(job.sport)
         season_dir = self._resource_root / job.sport.upper() / "data" / str(season)
         season_dir.mkdir(parents=True, exist_ok=True)
 
@@ -386,19 +506,10 @@ class DownloadService:
                 f"Season {season}: fetching games for {abbreviation}",
                 Progress(current=job.progress_current, total=job.progress_total),
             )
-            params = (
-                ("seasons[]", str(season)),
-                ("team_ids[]", str(team_id)),
-                ("season_types[]", str(job.season_type)),
+            fetched = self._fetch_game_pages(
+                job, client, season, team_id, abbreviation, rules
             )
-            response = self._request(
-                job,
-                client,
-                f"/{api_sport}/v1/games",
-                params,
-                f"season={season} team_id={team_id} abbreviation={abbreviation}",
-            )
-            if response is None:
+            if fetched is None:
                 with job._lock:
                     job.failed_teams.append(
                         {
@@ -409,12 +520,24 @@ class DownloadService:
                         }
                     )
                 continue
-            payload = _parse_json(response, abbreviation)
+            payload, raw_content = fetched
+            payload, dropped_game_ids = _drop_postseason_mismatches(
+                payload, _expected_postseason(job.season_type), rules
+            )
+            if dropped_game_ids:
+                logger.warning(
+                    "skipped postseason-flagged games season=%d abbreviation=%s "
+                    "game_ids=%s",
+                    season,
+                    abbreviation,
+                    dropped_game_ids,
+                )
             _validate_games(
                 payload,
                 abbreviation,
                 season,
-                job.season_type,
+                _expected_postseason(job.season_type),
+                rules,
             )
             logger.info("validation passed check=games team=%s", abbreviation)
             if not payload["data"]:
@@ -435,7 +558,12 @@ class DownloadService:
                 )
                 path.replace(archived)
                 logger.info("renamed existing file to %s", archived)
-            _write_atomic(path, response.content)
+            content = (
+                raw_content
+                if raw_content is not None and not dropped_game_ids
+                else json.dumps(payload).encode()
+            )
+            _write_atomic(path, content)
             with job._lock:
                 job.files_written += 1
             logger.info(
@@ -453,6 +581,74 @@ class DownloadService:
             )
             logger.info(
                 "no games for any team; wrote %s season=%d", NO_DATA_FILE, season
+            )
+
+    def _fetch_game_pages(
+        self,
+        job: DownloadJob,
+        client: BalldontlieClient,
+        season: int,
+        team_id: int,
+        abbreviation: str,
+        rules: _SportRules,
+    ) -> tuple[dict[str, Any], bytes | None] | None:
+        """Return the combined games body and, for a single page, its raw bytes.
+
+        Follows meta.next_cursor until it is null. Returns None when a request fails.
+        """
+        api_sport = job.sport.lower()
+        data: list[Any] = []
+        seen_cursors: set[int] = set()
+        cursor: int | None = None
+        while True:
+            params = (
+                ("seasons[]", str(season)),
+                ("team_ids[]", str(team_id)),
+                ("season_types[]", str(job.season_type)),
+            )
+            if rules.page_size is not None:
+                params += (("per_page", str(rules.page_size)),)
+            if cursor is not None:
+                params += (("cursor", str(cursor)),)
+            response = self._request(
+                job,
+                client,
+                f"/{api_sport}/v1/games",
+                params,
+                f"season={season} team_id={team_id} abbreviation={abbreviation}",
+            )
+            if response is None:
+                return None
+            body = _parse_json(response, abbreviation)
+            page_data = body.get("data")
+            if not isinstance(page_data, list):
+                raise _ValidationFailure(
+                    abbreviation, "data_array", "data must be an array"
+                )
+            meta = body.get("meta")
+            if not isinstance(meta, dict):
+                raise _ValidationFailure(
+                    abbreviation, "meta_object", "meta must be an object"
+                )
+            data.extend(page_data)
+            next_cursor = meta.get("next_cursor")
+            if next_cursor is None:
+                if cursor is None:
+                    return body, response.content
+                return {"data": data, "meta": {**meta, "next_cursor": None}}, None
+            if not isinstance(next_cursor, int) or next_cursor in seen_cursors:
+                raise _ValidationFailure(
+                    abbreviation,
+                    "meta_next_cursor",
+                    f"cursor {next_cursor} repeats; pagination cannot advance",
+                )
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
+            logger.info(
+                "fetching page season=%d abbreviation=%s cursor=%d",
+                season,
+                abbreviation,
+                cursor,
             )
 
     def _request(
@@ -555,14 +751,16 @@ def _require(
     return value
 
 
-def _validate_team_object(team_obj: dict[str, Any], team: str | None) -> None:
+def _validate_team_object(
+    team_obj: dict[str, Any], team: str | None, rules: _SportRules
+) -> None:
     _require(team_obj, "id", int, team=team)
     _require(team_obj, "abbreviation", str, team=team)
-    for name in _TEAM_STRING_FIELDS:
+    for name in rules.team_string_fields:
         _require(team_obj, name, str, team=team)
 
 
-def _validate_teams(body: dict[str, Any]) -> list[tuple[int, str]]:
+def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int, str]]:
     data = body.get("data")
     if not isinstance(data, list) or not data:
         raise _ValidationFailure(None, "data_array", "data must be a non-empty array")
@@ -574,7 +772,7 @@ def _validate_teams(body: dict[str, Any]) -> list[tuple[int, str]]:
             raise _ValidationFailure(
                 None, "team_object", f"item {index} is not an object"
             )
-        _validate_team_object(item, None)
+        _validate_team_object(item, None, rules)
         team_id = int(item["id"])
         abbreviation = str(item["abbreviation"])
         if not _ABBREVIATION_PATTERN.fullmatch(abbreviation):
@@ -596,14 +794,18 @@ def _validate_teams(body: dict[str, Any]) -> list[tuple[int, str]]:
 
 
 def _validate_games(
-    body: dict[str, Any], team: str, season: int, season_type: int
+    body: dict[str, Any],
+    team: str,
+    season: int,
+    expect_postseason: bool,
+    rules: _SportRules,
 ) -> None:
     data = body.get("data")
     if not isinstance(data, list):
         raise _ValidationFailure(team, "data_array", "data must be an array")
-    if not isinstance(body.get("meta"), dict):
+    meta = body.get("meta")
+    if not isinstance(meta, dict):
         raise _ValidationFailure(team, "meta_object", "meta must be an object")
-    expect_postseason = season_type == SEASON_TYPE_POSTSEASON
     for index, game in enumerate(data):
         if not isinstance(game, dict):
             raise _ValidationFailure(
@@ -612,13 +814,12 @@ def _validate_games(
         _require(game, "id", int, team=team)
         _require(game, "date", str, team=team)
         _require(game, "status", str, team=team)
-        _require(game, "venue", str, team=team, nullable=True)
-        _require(game, "summary", str, team=team, nullable=True)
-        _require(game, "week", int, team=team, nullable=True)
+        for field_name, expected in rules.game_fields:
+            _require(game, field_name, expected, team=team, nullable=True)
         for score in ("home_team_score", "visitor_team_score"):
             _require(game, score, int, team=team, nullable=True)
-        for quarter in ("q1", "q2", "q3", "q4", "ot"):
-            for side in ("home_team", "visitor_team"):
+        for quarter in rules.period_names:
+            for side in rules.side_keys:
                 _require(game, f"{side}_{quarter}", int, team=team, nullable=True)
         season_value = _require(game, "season", int, team=team)
         if season_value != season:
@@ -638,8 +839,8 @@ def _validate_games(
             raise _ValidationFailure(team, "home_team", "must be an object")
         if not isinstance(visitor_team, dict):
             raise _ValidationFailure(team, "visitor_team", "must be an object")
-        _validate_team_object(home_team, team)
-        _validate_team_object(visitor_team, team)
+        _validate_team_object(home_team, team, rules)
+        _validate_team_object(visitor_team, team, rules)
         participants = {
             home_team["abbreviation"],
             visitor_team["abbreviation"],

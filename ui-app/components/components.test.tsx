@@ -383,6 +383,34 @@ describe("RunTable download runs", () => {
       ...overrides,
     });
 
+  it("starts the download ETA countdown when the total becomes known, not at mount", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <RunTable
+          runs={[download({ progress: null })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/Calculating…/)).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(20000);
+      });
+      rerender(
+        <RunTable
+          runs={[download({ progress: { current: 0, total: 10, percent: 0 } })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/00:02:45 remaining/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("enables Cancel for a running download", () => {
     render(
       <RunTable runs={[download()]} baseUrl="http://localhost" port={8287} />,

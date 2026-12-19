@@ -50,13 +50,19 @@ _ADVANCED_PYTHAGOREAN_WINS_COLUMN = 5
 _ADVANCED_SCHEDULE_COLUMN = 8
 _ADVANCED_HEADER_ROWS = 2
 _MAX_LABEL = 5
+_ALIASES = {
+    "New Jersey Nets": "Brooklyn Nets",
+    "New Orleans Hornets": "New Orleans Pelicans",
+    "Charlotte Bobcats": "Charlotte Hornets",
+    "LA Clippers": "Los Angeles Clippers",
+}
 
 
 def canonicalize_team(name: str) -> str:
     normalized = name.strip().rstrip("*").strip()
     if not normalized:
         raise ValidationError("team name cannot be empty")
-    return normalized
+    return _ALIASES.get(normalized, normalized)
 
 
 def load_nba_season(directory: Path, year: int) -> dict[str, SeasonData]:

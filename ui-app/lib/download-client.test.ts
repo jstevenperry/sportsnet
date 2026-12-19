@@ -3,8 +3,25 @@ import {
   downloadYearOptions,
   fetchDownloadJob,
   seasonParam,
+  seasonTypesFor,
   startDownload,
 } from "@/lib/download-client";
+
+describe("seasonTypesFor", () => {
+  it("offers numbered season types for NFL", () => {
+    expect(seasonTypesFor("NFL").map((type) => type.value)).toEqual(["1", "2", "3"]);
+  });
+
+  it("offers named season types for NBA, including play-in", () => {
+    expect(seasonTypesFor("NBA").map((type) => type.value)).toEqual([
+      "preseason",
+      "regular",
+      "ist",
+      "playin",
+      "playoffs",
+    ]);
+  });
+});
 
 describe("downloadYearOptions", () => {
   it("lists years from the current year down to 2000", () => {
@@ -31,11 +48,24 @@ describe("startDownload", () => {
       async () => new Response(JSON.stringify({ jobId: "job-1" }), { status: 202 }),
     );
 
-    const result = await startDownload("http://localhost", 8287, "NFL", ["2008"], 2, fetchImpl);
+    const result = await startDownload("http://localhost", 8287, "NFL", ["2008"], "2", fetchImpl);
 
     expect(result).toEqual({ ok: true, jobId: "job-1" });
     expect(fetchImpl).toHaveBeenCalledWith(
       "http://localhost:8287/admin/downloads?sport=NFL&season=2008&season_type=2",
+      { method: "POST" },
+    );
+  });
+
+  it("sends an NBA season type name unchanged", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ jobId: "job-3" }), { status: 202 }),
+    );
+
+    await startDownload("http://localhost", 8287, "NBA", ["2008"], "playin", fetchImpl);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8287/admin/downloads?sport=NBA&season=2008&season_type=playin",
       { method: "POST" },
     );
   });
@@ -45,7 +75,7 @@ describe("startDownload", () => {
       async () => new Response(JSON.stringify({ jobId: "job-2" }), { status: 202 }),
     );
 
-    await startDownload("http://localhost", 8287, "NFL", ["2008"], 3, fetchImpl);
+    await startDownload("http://localhost", 8287, "NFL", ["2008"], "3", fetchImpl);
 
     expect(fetchImpl).toHaveBeenCalledWith(
       "http://localhost:8287/admin/downloads?sport=NFL&season=2008&season_type=3",
@@ -57,7 +87,7 @@ describe("startDownload", () => {
     const fetchImpl = async () =>
       new Response(JSON.stringify({ message: "already running" }), { status: 409 });
 
-    const result = await startDownload("http://localhost", 8287, "NFL", ["ALL"], 2, fetchImpl);
+    const result = await startDownload("http://localhost", 8287, "NFL", ["ALL"], "2", fetchImpl);
 
     expect(result).toEqual({ ok: false, message: "already running" });
   });

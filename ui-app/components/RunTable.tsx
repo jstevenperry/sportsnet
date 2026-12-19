@@ -3,9 +3,9 @@ import { RankingTable } from "@/components/RankingTable";
 import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
 import {
+  SEASON_TYPE_LABELS,
   downloadEtaSeconds,
   fetchDownloadJob,
-  SEASON_TYPES,
   type DownloadJobDetails,
 } from "@/lib/download-client";
 import { startRun, type RunResult } from "@/lib/run-client";
@@ -44,7 +44,7 @@ function formatMetadataValue(value: unknown): string {
 }
 
 function seasonTypeLabel(value: unknown): string {
-  const match = SEASON_TYPES.find((type) => type.value === value);
+  const match = SEASON_TYPE_LABELS.find((type) => type.value === String(value));
   return match ? match.label : formatMetadataValue(value);
 }
 
@@ -317,9 +317,10 @@ interface DownloadEtaProps {
 // (total - current) requests at the throttle interval.
 function DownloadEta({ progress, now }: DownloadEtaProps) {
   const current = progress?.current ?? 0;
-  const [anchor, setAnchor] = useState({ current, at: now });
-  if (anchor.current !== current) {
-    setAnchor({ current, at: now });
+  const total = progress?.total ?? 0;
+  const [anchor, setAnchor] = useState({ current, total, at: now });
+  if (anchor.current !== current || anchor.total !== total) {
+    setAnchor({ current, total, at: now });
   }
 
   if (!progress || progress.total <= 0) return <>Calculating…</>;
