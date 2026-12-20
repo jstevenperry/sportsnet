@@ -118,12 +118,14 @@ class FilesystemDatasetProvider:
                 paths = (
                     *(directory / name for name in _NBA_SEASON_FILES),
                     directory / PARTICIPANT_FILE,
+                    *sorted(directory.glob("games_*.json")),
                 )
             elif key[0] == "nfl":
                 paths = (
                     directory / "tournament_result.csv",
                     directory / "Team-Offense.csv",
                     directory / "Team-Defense.csv",
+                    *sorted(directory.glob("games_*.json")),
                 )
             else:
                 raise ValidationError(
@@ -179,12 +181,30 @@ class FilesystemDatasetProvider:
                 self._training_seasons.pop(key, None)
             return season, participants
 
+    def _data_folder_years(self, sport_root: Path) -> tuple[int, ...]:
+        data_root = sport_root / "data"
+        self._assert_beneath_root(data_root)
+        if not data_root.is_dir():
+            return ()
+        return tuple(
+            sorted(
+                int(entry.name)
+                for entry in data_root.iterdir()
+                if entry.is_dir() and entry.name.isdecimal()
+            )
+        )
+
     def available_training_years(self, sport: str) -> tuple[int, ...]:
         schema = self.registry.get(sport)
         root = self._sport_root(schema)
         sport_name = schema.sport_id.casefold()
         available: list[int] = []
-        for year in schema.training_years:
+        candidates = (
+            self._data_folder_years(root)
+            if sport_name == "nfl"
+            else schema.training_years
+        )
+        for year in candidates:
             directory = root / "data" / str(year)
             required: tuple[str, ...]
             if sport_name == "ncaabb":
@@ -266,10 +286,14 @@ class FilesystemDatasetProvider:
         elif key[0] == "cfb":
             paths = tuple(directory / name for name in _CFB_SEASON_FILES)
         elif key[0] == "nba":
-            paths = tuple(directory / name for name in _NBA_SEASON_FILES)
+            paths = (
+                *(directory / name for name in _NBA_SEASON_FILES),
+                *sorted(directory.glob("games_*.json")),
+            )
         elif key[0] == "nfl":
-            paths = tuple(
-                directory / f"Team-{kind}.csv" for kind in ("Offense", "Defense")
+            paths = (
+                *(directory / f"Team-{kind}.csv" for kind in ("Offense", "Defense")),
+                *sorted(directory.glob("games_*.json")),
             )
         else:
             raise ValidationError(f"no tournament CSV adapter for {schema.sport_id}")

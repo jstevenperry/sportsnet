@@ -45,6 +45,8 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 | `SPORTSNET_PORT_START`, `SPORTSNET_PORT_END` | Inclusive port range the server scans for a free port (defaults `8287` and `8400`; `PORT_END` must be ≥ `PORT_START`). |
 | `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
 | `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
+| `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
+| `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
 | `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
 | `SPORTSNET_SMOOTH_TRAINING_DATA`, `SPORTSNET_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
 | `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
@@ -328,6 +330,34 @@ uv run mypy src
 
 The test suite uses synthetic datasets and controlled backends for training,
 evaluation, tournaments, and persistence.
+
+## Season data downloads
+
+`POST /admin/downloads?sport=nfl&season=2008,2009&season_type=2` starts a background job and
+returns `202` with a `jobId`. `season` accepts a comma-separated list of years (for example
+`2008,2009`) or the special value `ALL`, which covers 2000 through the current year inclusive.
+Mixing `ALL` with years is rejected with `400`. `season_type` is optional
+(1 preseason, 2 regular season, 3 postseason; default 2). Poll
+`GET /admin/downloads/{jobId}` for `state`, `seasons`, `filesWritten`,
+`failedRequests`, `failedTeams` (each entry has `season`, `teamId`, `abbreviation`, and `error` for a games file that still needs a manual download), `lastError`, and `elapsedSeconds` (live while running, fixed once finished). Only one job runs at a time; a second request
+returns `409` with `details.activeJobId`.
+
+For all seasons in the job, the job first fetches the team list from the data provider (balldontlie) once.
+Then, for each season, it makes one game request per team.
+Requests are spaced at least 15 seconds apart across all jobs (5 requests per minute is the provider limit).
+`ALL` takes several hours at this spacing. Season folders are created when missing. Teams are saved to
+`<SPORTSNET_RESOURCE_ROOT>/<SPORT>/data/teams.json`. If that file does not exist, the new response is written to it.
+If it exists and its contents match the new response, it is left unchanged and no archive is written. If it exists
+and its contents differ from the new teams response (or are not valid JSON), the existing file is copied to
+`teams.json.<YYYYMMDD>`, the run stops before any games request, and the error log lists each difference.
+`teams.json` is left unchanged. Games are saved to
+`<SPORTSNET_RESOURCE_ROOT>/<SPORT>/data/<season>/games_<abbreviation>.json`. An existing games file is moved to
+`<season>/archive/games_<abbreviation>.json.<YYYYMMDD>` after the new response validates.
+The sport folder is the uppercase sport name (for example `NFL`). The API path
+uses the lowercase name (for example `/nfl/v1/teams`).
+HTTP 400, 401, 404, 406, 429, 500, and 503 stop the job. Connection errors,
+timeouts, and other non-2xx responses retry twice. A validation failure stops the
+job.
 
 ## Live training requests
 

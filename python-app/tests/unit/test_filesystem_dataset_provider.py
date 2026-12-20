@@ -8,6 +8,7 @@ from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.models import SeasonData, TournamentParticipant
 from sportsnet.sports.mlb.module import MLB
 from sportsnet.sports.ncaabb.module import NCAABB
+from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
 
 
@@ -28,6 +29,21 @@ def test_training_years_require_every_season_file_and_participants(tmp_path) -> 
         tmp_path, SportRegistry((NCAABB, MLB)), require_ncaabb_alias_file=False
     )
     assert 2023 not in provider.available_training_years("NCAABB")
+
+
+def test_nfl_training_years_come_from_data_folders_without_a_fixed_cap(
+    tmp_path,
+) -> None:
+    root = tmp_path / "NFL" / "data"
+    complete = ("Team-Offense.csv", "Team-Defense.csv", "tournament_result.csv")
+    for year in (2009, 2024, 2030):
+        for filename in complete:
+            _write(root / str(year) / filename, [["header"], ["row"]])
+    _write(root / "2031" / "Team-Offense.csv", [["header"], ["row"]])
+    _write(root / "notes" / "Team-Offense.csv", [["header"], ["row"]])
+    provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NFL,)))
+    provider.build = lambda sport, years: None
+    assert provider.available_training_years("NFL") == (2009, 2024, 2030)
 
 
 def test_training_years_validate_layout_of_available_resources(tmp_path) -> None:

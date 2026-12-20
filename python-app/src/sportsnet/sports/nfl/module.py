@@ -49,15 +49,17 @@ FEATURE_NAMES = (
     "driveScorePctAgainst",
     "driveOffensiveToPctAgainst",
     "expectedPtsByAllDefense",
+    "homeWinLossRatio",
+    "awayWinLossRatio",
 )
 
 NFL = SportSchema(
     sport_id="nfl",
     display_name="National Football League",
-    feature_schema_version="nfl-season-v1",
+    feature_schema_version="nfl-season-v2",
     feature_names=FEATURE_NAMES,
     output_classes=tuple(range(6)),
     season_years=tuple(range(2009, 2024)),
-    training_years=tuple(range(2009, 2023)),
+    training_years=tuple(range(2009, 2027)),
     smoothing_multiplicities=(1, 1, 1, 2, 2, 2),
 )

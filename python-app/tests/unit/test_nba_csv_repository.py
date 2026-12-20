@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,31 @@ def _advanced_row(team: str) -> list[str]:
     return row
 
 
+OPPONENT = ("OPP", "Opponent")
+
+
+def _game(
+    home: tuple[str, str],
+    visitor: tuple[str, str],
+    home_score: int | None,
+    visitor_score: int | None,
+    status: str = "final",
+) -> dict[str, object]:
+    return {
+        "status_state": status,
+        "home_team": {"abbreviation": home[0], "full_name": home[1]},
+        "visitor_team": {"abbreviation": visitor[0], "full_name": visitor[1]},
+        "home_team_score": home_score,
+        "visitor_team_score": visitor_score,
+    }
+
+
+def _write_games(directory: Path, name: str, games: list[dict[str, object]]) -> None:
+    abbreviation = name[:3].upper()
+    path = directory / f"games_{abbreviation}.json"
+    path.write_text(json.dumps({"data": games}), encoding="utf-8")
+
+
 def _write_season(directory: Path, teams: list[str]) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     _write(
@@ -58,11 +84,23 @@ def _write_season(directory: Path, teams: list[str]) -> None:
         directory / ADVANCED_STATS_FILE,
         [["g"] * 31, ["h"] * 31, *[_advanced_row(team) for team in teams]],
     )
+    for team in teams:
+        name = team.rstrip("*").strip()
+        side = (name[:3].upper(), name)
+        _write_games(
+            directory,
+            name,
+            [
+                _game(side, OPPONENT, 100, 90),
+                _game(OPPONENT, side, 90, 80),
+            ],
+        )
 
 
-def test_schema_has_49_features_and_six_classes() -> None:
-    assert len(FEATURE_NAMES) == 49
-    assert NBA.input_width == 49
+def test_schema_has_51_features_and_six_classes() -> None:
+    assert len(FEATURE_NAMES) == 51
+    assert NBA.input_width == 51
+    assert NBA.feature_schema_version == "nba-season-v2"
     assert NBA.output_classes == tuple(range(6))
     assert NBA.smoothing_multiplicities == (1, 2, 4, 8, 14, 14)
 
@@ -72,6 +110,23 @@ def test_team_name_canonicalization_strips_playoff_marker() -> None:
     assert canonicalize_team("  Boston Celtics ") == "Boston Celtics"
     with pytest.raises(ValidationError):
         canonicalize_team("*")
+
+
+@pytest.mark.parametrize(
+    ("historical", "current"),
+    [
+        ("New Jersey Nets", "Brooklyn Nets"),
+        ("New Orleans Hornets", "New Orleans Pelicans"),
+        ("Charlotte Bobcats", "Charlotte Hornets"),
+        ("LA Clippers", "Los Angeles Clippers"),
+    ],
+)
+def test_team_name_aliases_map_to_sportsreference_name(
+    historical: str, current: str
+) -> None:
+    assert canonicalize_team(historical) == current
+    assert canonicalize_team(f"{historical}*") == current
+    assert canonicalize_team(current) == current
 
 
 def test_season_loader_joins_files_and_derives_advanced_features(
@@ -88,7 +143,57 @@ def test_season_loader_joins_files_and_derives_advanced_features(
     assert features["team_strength_of_schedule"] == pytest.approx(0.25)
     assert features["team_win_strength"] == pytest.approx(50 * 0.25)
     assert features["team_pythagorean_win_strength"] == pytest.approx(48 * 0.25)
-    assert all(len(item.features) == 49 for item in season.values())
+    assert all(len(item.features) == 51 for item in season.values())
+
+
+def test_season_loader_appends_home_and_away_win_loss_ratios(tmp_path: Path) -> None:
+    _write_season(tmp_path, ["Alpha", "Beta"])
+    alpha = ("ALP", "Alpha")
+    _write_games(
+        tmp_path,
+        "Alpha",
+        [
+            _game(alpha, OPPONENT, 100, 90),
+            _game(alpha, OPPONENT, 80, 90),
+            _game(alpha, OPPONENT, 100, 90),
+            _game(alpha, OPPONENT, None, None, status="scheduled"),
+            _game(OPPONENT, alpha, 90, 95),
+            _game(OPPONENT, alpha, 100, 80),
+            _game(OPPONENT, alpha, 100, 90),
+        ],
+    )
+    season = load_nba_season(tmp_path, 2020)
+    features = dict(zip(FEATURE_NAMES, season["Alpha"].features, strict=True))
+    assert features["team_home_win_loss_ratio"] == pytest.approx(2 / 3)
+    assert features["team_away_win_loss_ratio"] == pytest.approx(1 / 3)
+
+
+def test_ratios_exclude_equal_score_final_games_for_both_teams(
+    tmp_path: Path,
+) -> None:
+    _write_season(tmp_path, ["Alpha", "Beta"])
+    alpha = ("ALP", "Alpha")
+    _write_games(
+        tmp_path,
+        "Alpha",
+        [
+            _game(alpha, OPPONENT, 100, 100),
+            _game(alpha, OPPONENT, 100, 90),
+            _game(OPPONENT, alpha, 90, 90),
+            _game(OPPONENT, alpha, 90, 95),
+        ],
+    )
+    season = load_nba_season(tmp_path, 2020)
+    features = dict(zip(FEATURE_NAMES, season["Alpha"].features, strict=True))
+    assert features["team_home_win_loss_ratio"] == pytest.approx(1.0)
+    assert features["team_away_win_loss_ratio"] == pytest.approx(1.0)
+
+
+def test_season_loader_rejects_team_without_games_file(tmp_path: Path) -> None:
+    _write_season(tmp_path, ["Alpha", "Beta"])
+    (tmp_path / "games_BET.json").unlink()
+    with pytest.raises(ValidationError, match="missing games file"):
+        load_nba_season(tmp_path, 2020)
 
 
 def test_season_loader_rejects_team_mismatch_between_files(tmp_path: Path) -> None:

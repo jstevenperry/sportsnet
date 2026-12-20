@@ -41,11 +41,16 @@ ADVANCED_FEATURE_NAMES = (
     "team_win_strength",
     "team_pythagorean_win_strength",
 )
+GAME_RATIO_FEATURE_NAMES = (
+    "team_home_win_loss_ratio",
+    "team_away_win_loss_ratio",
+)
 FEATURE_NAMES = (
     COMMON_FEATURE_NAMES
     + TEAM_FEATURE_NAMES
     + OPPONENT_FEATURE_NAMES
     + ADVANCED_FEATURE_NAMES
+    + GAME_RATIO_FEATURE_NAMES
 )
 
 # Playoff victory counts map to labels 0-5.
@@ -53,7 +58,7 @@ FEATURE_NAMES = (
 NBA = SportSchema(
     sport_id="nba",
     display_name="National Basketball Association",
-    feature_schema_version="nba-season-v1",
+    feature_schema_version="nba-season-v2",
     feature_names=FEATURE_NAMES,
     output_classes=tuple(range(6)),
     season_years=tuple(range(2008, 2027)),

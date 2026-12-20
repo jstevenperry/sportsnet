@@ -1,16 +1,24 @@
 import csv
+import json
 from pathlib import Path
 
 import pytest
 
 from sportsnet.domain.datasets import assemble_dataset
 from sportsnet.domain.errors import ValidationError
+from sportsnet.sports.games import home_away_ratios, load_games
 from sportsnet.sports.nfl.csv_repository import (
     canonicalize_team,
     load_nfl_participants,
     load_nfl_season,
 )
 from sportsnet.sports.nfl.module import NFL
+
+
+def load_nfl_game_ratios(directory: Path, abbreviation: str) -> tuple[float, float]:
+    return home_away_ratios(
+        load_games(directory / f"games_{abbreviation}.json"), abbreviation
+    )
 
 
 def write(path: Path, rows: list[list[str]]) -> None:
@@ -30,6 +38,44 @@ def season_file(directory: Path, kind: str, rows: list[list[str]]) -> Path:
     return path
 
 
+ALPHA = ("ALP", "Alpha")
+BETA = ("BET", "Beta")
+ZETA = ("ZET", "Zeta")
+OPPONENT = ("OPP", "Opponent")
+
+
+def team_json(team: tuple[str, str]) -> dict[str, str]:
+    return {"abbreviation": team[0], "full_name": team[1]}
+
+
+def game(
+    home: tuple[str, str],
+    visitor: tuple[str, str],
+    home_score: int | None,
+    visitor_score: int | None,
+    status: str = "final",
+) -> dict[str, object]:
+    return {
+        "status_state": status,
+        "home_team": team_json(home),
+        "visitor_team": team_json(visitor),
+        "home_team_score": home_score,
+        "visitor_team_score": visitor_score,
+    }
+
+
+def write_games(
+    directory: Path, team: tuple[str, str], games: list[dict[str, object]]
+) -> None:
+    path = directory / f"games_{team[0]}.json"
+    path.write_text(json.dumps({"data": games}), encoding="utf-8")
+
+
+def write_default_games(directory: Path, *teams: tuple[str, str]) -> None:
+    for team in teams:
+        write_games(directory, team, [game(team, OPPONENT, 1, 0)])
+
+
 def test_exact_mapping_aliases_headers_and_aggregate_exclusion(tmp_path: Path) -> None:
     offense = row(" Washington Redskins*. ")
     defense = row("Washington Football Team", 100)
@@ -40,6 +86,7 @@ def test_exact_mapping_aliases_headers_and_aggregate_exclusion(tmp_path: Path) -
         season_file(tmp_path, kind, [aggregate, values])
     path = tmp_path / "tournament_result.csv"
     write(path, [["any"], [" Washington Commanders* ", "5"]])
+    write_default_games(tmp_path, ("WAS", "Washington Redskins"))
     records = load_nfl_season(tmp_path, 2022)
     participants = load_nfl_participants(path, 2022)
     assert list(records) == ["Washington Commanders"]
@@ -53,7 +100,7 @@ def test_exact_mapping_aliases_headers_and_aggregate_exclusion(tmp_path: Path) -
     defense_columns = (3, 4, 7, 6, 5, 9, 10, *range(12, 17), 18, 19, *range(21, 28))
     assert record.features == tuple(float(i) for i in offense_columns) + tuple(
         float(100 + i) for i in defense_columns
-    )
+    ) + (1.0, 0.0)
     assert assemble_dataset(NFL, {2022: records}, participants, (2022,)).labels == (5,)
 
 
@@ -65,16 +112,17 @@ def test_blank_percent_and_ordered_team_results(tmp_path: Path) -> None:
         first[25] = " 34.5% "
         first[26] = "1.25%"
         season_file(tmp_path, kind, [first, second])
+    write_default_games(tmp_path, ALPHA, ZETA)
     records = load_nfl_season(tmp_path, 2022)
     assert list(records) == ["Alpha", "Zeta"]
     values = records["Zeta"].features
-    assert (values[0], values[22], values[23], values[25], values[43], values[44]) == (
+    assert (values[0], values[22], values[23], values[25], values[46], values[47]) == (
         0.0,
         34.5,
         1.25,
         0.0,
-        34.5,
-        1.25,
+        1.0,
+        0.0,
     )
 
 
@@ -117,6 +165,7 @@ def test_incomplete_joins_and_missing_participant_team(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="incomplete.*join"):
         load_nfl_season(tmp_path, 2022)
     season_file(tmp_path, "Defense", [row("Alpha")])
+    write_default_games(tmp_path, ALPHA)
     path = tmp_path / "participants.csv"
     write(path, [["header"], ["Beta", "1"]])
     with pytest.raises(ValidationError, match="missing season data.*Beta"):
@@ -158,13 +207,29 @@ def test_participant_duplicates_aliases_and_all_classes(tmp_path: Path) -> None:
         canonicalize_team("A", {"A": "B", "B": "A"})
 
 
+@pytest.mark.parametrize(
+    ("historical", "current"),
+    [
+        ("Oakland Raiders", "Las Vegas Raiders"),
+        ("San Diego Chargers", "Los Angeles Chargers"),
+        ("St. Louis Rams", "Los Angeles Rams"),
+        ("St Louis Rams", "Los Angeles Rams"),
+        ("Washington Redskins", "Washington Commanders"),
+        ("Washington Football Team", "Washington Commanders"),
+    ],
+)
+def test_historical_franchise_names_canonicalize_to_current_names(
+    historical: str, current: str
+) -> None:
+    assert canonicalize_team(historical) == current
+    assert canonicalize_team(current) == current
+
+
 @pytest.mark.parametrize("target", ["season", "participant"])
 def test_width_empty_team_missing_headers_and_missing_file(
     tmp_path: Path, target: str
 ) -> None:
-    path = tmp_path / (
-        "Team-Offense.csv" if target == "season" else "participants.csv"
-    )
+    path = tmp_path / ("Team-Offense.csv" if target == "season" else "participants.csv")
     load = (
         (lambda: load_nfl_season(tmp_path, 2022))
         if target == "season"
@@ -208,12 +273,44 @@ def test_blank_fields_are_not_a_blank_line(tmp_path: Path, target: str) -> None:
         load()
 
 
-def test_2023_season_and_missing_defense_file(tmp_path: Path) -> None:
+def test_home_and_away_ratios_use_only_final_games(tmp_path: Path) -> None:
+    write_games(
+        tmp_path,
+        ALPHA,
+        [
+            game(ALPHA, OPPONENT, 20, 10),
+            game(ALPHA, OPPONENT, 20, 10),
+            game(ALPHA, OPPONENT, 7, 10),
+            game(OPPONENT, ALPHA, 3, 14),
+            game(OPPONENT, ALPHA, 30, 0, status="in progress"),
+            game(OPPONENT, ALPHA, None, None, status="scheduled"),
+            game(OPPONENT, ALPHA, 21, 0),
+        ],
+    )
+    assert load_nfl_game_ratios(tmp_path, ALPHA[0]) == pytest.approx((2 / 3, 1 / 2))
+
+
+def test_ratio_is_zero_without_games_on_that_side(tmp_path: Path) -> None:
+    write_games(tmp_path, ALPHA, [game(OPPONENT, ALPHA, 3, 14)])
+    assert load_nfl_game_ratios(tmp_path, ALPHA[0]) == (0.0, 1.0)
+    write_games(tmp_path, ALPHA, [game(OPPONENT, ALPHA, 30, 0, status="scheduled")])
+    assert load_nfl_game_ratios(tmp_path, ALPHA[0]) == (0.0, 0.0)
+
+
+def test_missing_games_file_is_an_error(tmp_path: Path) -> None:
+    season_file(tmp_path, "Offense", [row("Alpha")])
+    season_file(tmp_path, "Defense", [row("Alpha")])
+    with pytest.raises(ValidationError, match=r"2022.*games file.*Alpha"):
+        load_nfl_season(tmp_path, 2022)
+
+
+def test_missing_defense_file_is_still_an_error(tmp_path: Path) -> None:
     path = tmp_path / "Team-Offense.csv"
     write(path, [["a"], ["b"], row("Alpha")])
     with pytest.raises(ValidationError, match=r"Team-Defense.csv.*2023"):
         load_nfl_season(tmp_path, 2023)
     write(tmp_path / "Team-Defense.csv", [["a"], ["b"], row("Alpha")])
+    write_default_games(tmp_path, ALPHA)
     assert load_nfl_season(tmp_path, 2023)["Alpha"].year == 2023
 
 

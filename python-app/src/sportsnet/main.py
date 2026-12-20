@@ -15,9 +15,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from sportsnet.adapters.balldontlie import RequestThrottle, request_interval_from_env
 from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.adapters.keras_backend import KerasBackend
 from sportsnet.adapters.model_repository import FilesystemModelRepository
+from sportsnet.api.admin import create_admin_router
 from sportsnet.api.cfb import create_sport_router as create_cfb_router
 from sportsnet.api.common import install_error_handlers
 from sportsnet.api.mlb import create_sport_router as create_mlb_router
@@ -25,6 +27,7 @@ from sportsnet.api.nba import create_sport_router as create_nba_router
 from sportsnet.api.ncaabb import create_sport_router as create_ncaabb_router
 from sportsnet.api.nfl import create_sport_router as create_nfl_router
 from sportsnet.application.batch import BatchService
+from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.tournament import TournamentService
@@ -134,6 +137,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_nfl_router("nfl", dependencies, settings))
     app.include_router(create_cfb_router("cfb", dependencies, settings))
     app.include_router(create_nba_router("nba", dependencies, settings))
+    if dependencies.downloads is not None:
+        app.include_router(create_admin_router(dependencies.downloads))
 
     @app.get("/status")
     def status() -> dict[str, object]:
@@ -153,8 +158,13 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         simulation_cancelled = dependencies.tournaments is not None and (
             dependencies.tournaments.cancel(correlation_id)
         )
-        if not (batch_cancelled or simulation_cancelled):
-            raise ConflictError("run is not an active batch training or simulation run")
+        download_cancelled = dependencies.downloads is not None and (
+            dependencies.downloads.cancel(correlation_id)
+        )
+        if not (batch_cancelled or simulation_cancelled or download_cancelled):
+            raise ConflictError(
+                "run is not an active batch training, simulation, or download run"
+            )
         return {"status": "cancelling"}
 
     @app.post("/status/shutdown", status_code=202)
@@ -230,6 +240,12 @@ def create_application() -> FastAPI:
         evaluation=evaluation,
         available_training_years=provider.available_training_years,
         status=status,
+        downloads=DownloadService(
+            resource_root=settings.resource_root,
+            api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
+            throttle=RequestThrottle(request_interval_from_env(os.environ)),
+            status=status,
+        ),
     )
     return create_app(settings, dependencies)
 

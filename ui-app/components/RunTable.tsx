@@ -2,8 +2,16 @@ import { useEffect, useState } from "react";
 import { RankingTable } from "@/components/RankingTable";
 import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
+import {
+  SEASON_TYPE_LABELS,
+  downloadEtaSeconds,
+  fetchDownloadJob,
+  type DownloadJobDetails,
+} from "@/lib/download-client";
 import { startRun, type RunResult } from "@/lib/run-client";
 import type { FetchLike, RunStatus } from "@/lib/types";
+
+const DOWNLOAD_POLL_MILLIS = 2000;
 
 interface RunTableProps {
   runs: RunStatus[];
@@ -33,6 +41,11 @@ function formatMetadataValue(value: unknown): string {
     return JSON.stringify(value);
   }
   return String(value);
+}
+
+function seasonTypeLabel(value: unknown): string {
+  const match = SEASON_TYPE_LABELS.find((type) => type.value === String(value));
+  return match ? match.label : formatMetadataValue(value);
 }
 
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
@@ -110,6 +123,12 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   )
                 </>
               )}
+              {run.runType === "DOWNLOAD" && run.state === "RUNNING" && (
+                <>
+                  {" "}
+                  (<DownloadEta progress={run.progress} now={now} />)
+                </>
+              )}
             </dd>
           </div>
           <div>
@@ -163,7 +182,9 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   <div key={key} className="metadata-chip">
                     <dt>{key}</dt>
                     <dd>
-                      {formatMetadataValue(value)}
+                      {run.runType === "DOWNLOAD" && key === "seasonType"
+                        ? seasonTypeLabel(value)
+                        : formatMetadataValue(value)}
                     </dd>
                   </div>
                 ))}
@@ -181,6 +202,19 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 ))}
               </ul>
             </details>
+          )}
+          {run.runType === "DOWNLOAD" &&
+            run.correlationId !== null &&
+            port !== undefined &&
+            baseUrl !== undefined && (
+            <DownloadMessages
+              baseUrl={baseUrl}
+              port={port}
+              jobId={run.correlationId}
+              running={run.state === "RUNNING"}
+              finalMessage={run.state === "RUNNING" ? null : run.result}
+              fetchImpl={fetchImpl}
+            />
           )}
           {run.state !== "RUNNING" &&
             run.correlationId !== null &&
@@ -202,7 +236,9 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 correlationId={run.correlationId}
                 enabled={
                   run.state === "RUNNING" &&
-                  (run.runType === "BATCH_TRAINING" || run.runType === "SIMULATION")
+                  (run.runType === "BATCH_TRAINING" ||
+                    run.runType === "SIMULATION" ||
+                    run.runType === "DOWNLOAD")
                 }
                 fetchImpl={fetchImpl}
               />
@@ -271,6 +307,86 @@ function DismissButton({ baseUrl, port, correlationId, fetchImpl }: DismissButto
   );
 }
 
+
+interface DownloadEtaProps {
+  progress: { current: number; total: number } | null;
+  now: number;
+}
+
+// Counts down from the last progress change. Remaining work is
+// (total - current) requests at the throttle interval.
+function DownloadEta({ progress, now }: DownloadEtaProps) {
+  const current = progress?.current ?? 0;
+  const total = progress?.total ?? 0;
+  const [anchor, setAnchor] = useState({ current, total, at: now });
+  if (anchor.current !== current || anchor.total !== total) {
+    setAnchor({ current, total, at: now });
+  }
+
+  if (!progress || progress.total <= 0) return <>Calculating…</>;
+  const elapsed = Math.max(0, Math.floor((now - anchor.at) / 1000));
+  const remaining =
+    downloadEtaSeconds(progress.current, progress.total) - elapsed;
+  return <>{formatDuration(remaining)} remaining</>;
+}
+
+interface DownloadMessagesProps {
+  baseUrl: string;
+  port: number;
+  jobId: string;
+  running: boolean;
+  finalMessage: string | null;
+  fetchImpl?: FetchLike;
+}
+
+function DownloadMessages({
+  baseUrl,
+  port,
+  jobId,
+  running,
+  finalMessage,
+  fetchImpl,
+}: DownloadMessagesProps) {
+  const [job, setJob] = useState<DownloadJobDetails | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetchDownloadJob(baseUrl, port, jobId, fetchImpl).then((details) => {
+        if (active && details) setJob(details);
+      });
+    };
+    load();
+    if (!running) {
+      return () => {
+        active = false;
+      };
+    }
+    const timer = setInterval(load, DOWNLOAD_POLL_MILLIS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [baseUrl, port, jobId, running, fetchImpl]);
+
+  return (
+    <details className="run-messages">
+      <summary>Messages</summary>
+      <div className="run-messages-body" aria-label="Download messages">
+        {job?.lastError && <p role="alert">Error: {job.lastError}</p>}
+        {job?.failedTeams.map((entry) => (
+          <p key={`${entry.season}-${entry.abbreviation}`}>
+            Failed {entry.abbreviation} ({entry.season}): {entry.error}
+          </p>
+        ))}
+        {finalMessage && <p>{finalMessage}</p>}
+        {!job?.lastError && (job?.failedTeams.length ?? 0) === 0 && !finalMessage && (
+          <p>No messages.</p>
+        )}
+      </div>
+    </details>
+  );
+}
 
 interface CancelButtonProps {
   baseUrl: string;

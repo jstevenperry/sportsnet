@@ -80,9 +80,7 @@ def main() -> int:
     sport_url = f"{base_url}/{args.sport}"
     try:
         years = _get_json(f"{sport_url}/tournamentYears", args.timeout)
-        if not isinstance(years, list) or not all(
-            type(year) is int for year in years
-        ):
+        if not isinstance(years, list) or not all(type(year) is int for year in years):
             print("Unexpected tournament years response.", file=sys.stderr)
             return 1
         available_years = years

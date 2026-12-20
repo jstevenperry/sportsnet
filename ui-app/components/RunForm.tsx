@@ -8,12 +8,20 @@ import { defaultText, moveYear, optionsFor, yearsFromText } from "@/lib/form-val
 import { fieldsForRunType } from "@/lib/run-types";
 import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
+import {
+  ALL_SEASONS,
+  defaultSeasonTypeFor,
+  downloadYearOptions,
+  seasonTypesFor,
+  startDownload,
+} from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
 
 const RUN_TYPES: { value: RunType; label: string }[] = [
   { value: "SINGLE_TRAINING", label: "Single training" },
   { value: "BATCH_TRAINING", label: "Batch training" },
   { value: "SIMULATION", label: "Simulation" },
+  { value: "DOWNLOAD", label: "Download" },
 ];
 
 const YEAR_FIELDS = new Set(["years_to_train", "years_to_evaluate"]);
@@ -42,6 +50,11 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [errors, setErrors] = useState<string[]>([]);
   const [result, setResult] = useState<RunResult | null>(null);
   const [pending, setPending] = useState(false);
+  const [downloadYears, setDownloadYears] = useState<string[]>([]);
+  const [downloadSeasonType, setDownloadSeasonType] = useState(defaultSeasonTypeFor(sports[0] ?? ""));
+  const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const isDownload = runType === "DOWNLOAD";
 
   const key = `${port}/${sport}`;
 
@@ -106,6 +119,10 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isDownload) {
+      await submitDownload();
+      return;
+    }
     const values: Record<string, string> = {};
     for (const field of visible) values[field.name] = valueOf(field);
     const built = buildRequestBody(visible, values);
@@ -120,13 +137,48 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       baseUrl,
       port,
       sport,
-      runType,
+      runType: runType as Exclude<RunType, "DOWNLOAD">,
       body: built.body,
       fetchImpl,
     });
     setResult(outcome);
     setPending(false);
   }
+
+  async function submitDownload() {
+    if (downloadYears.length === 0) {
+      setDownloadError("Select at least one year or ALL.");
+      setDownloadMessage(null);
+      return;
+    }
+    setDownloadError(null);
+    setPending(true);
+    const outcome = await startDownload(
+      baseUrl,
+      port,
+      sport,
+      downloadYears,
+      downloadSeasonType,
+      fetchImpl,
+    );
+    setPending(false);
+    if (outcome.ok) {
+      setDownloadMessage(`Download started (job ${outcome.jobId}).`);
+    } else {
+      setDownloadError(outcome.message);
+      setDownloadMessage(null);
+    }
+  }
+
+  function toggleDownloadYear(value: string, checked: boolean) {
+    setDownloadYears((prev) => {
+      const without = prev.filter((y) => y !== value);
+      if (!checked) return without;
+      return value === ALL_SEASONS ? [ALL_SEASONS] : [...without.filter((y) => y !== ALL_SEASONS), value];
+    });
+  }
+
+  const currentYear = new Date().getFullYear();
 
   return (
     <section>
@@ -135,7 +187,14 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
         <div className="controls">
         <label>
           Sport{" "}
-          <select value={sport} onChange={(e) => setSport(e.target.value)}>
+          <select
+            value={sport}
+            onChange={(e) => {
+              setSport(e.target.value);
+              setDownloadSeasonType(defaultSeasonTypeFor(e.target.value));
+            }}
+          >
+
             {sports.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -158,10 +217,58 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
         </label>
         </div>
 
-        {current && "error" in current && <p role="alert">{current.error}</p>}
-        {!current && <p>Loading fields…</p>}
+        {!isDownload && current && "error" in current && <p role="alert">{current.error}</p>}
+        {!isDownload && !current && <p>Loading fields…</p>}
 
-        {current && "fields" in current && (
+        {isDownload && (
+          <fieldset>
+            <legend>Season type (required)</legend>
+            <div className="year-options">
+              {seasonTypesFor(sport).map((type) => (
+                <label key={type.value}>
+                  <input
+                    type="radio"
+                    name="season-type"
+                    value={type.value}
+                    checked={downloadSeasonType === type.value}
+                    onChange={() => setDownloadSeasonType(type.value)}
+                  />
+                  {type.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {isDownload && (
+          <fieldset>
+            <legend>Seasons (required)</legend>
+            <div className="year-options">
+              <label>
+                <input
+                  type="checkbox"
+                  value={ALL_SEASONS}
+                  checked={downloadYears.includes(ALL_SEASONS)}
+                  onChange={(e) => toggleDownloadYear(ALL_SEASONS, e.target.checked)}
+                />
+                ALL
+              </label>
+              {downloadYearOptions(currentYear).map((year) => (
+                <label key={year}>
+                  <input
+                    type="checkbox"
+                    value={year}
+                    checked={downloadYears.includes(String(year))}
+                    onChange={(e) => toggleDownloadYear(String(year), e.target.checked)}
+                  />
+                  {year}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {!isDownload && current && "fields" in current && (
           <fieldset>
             {visible.map((field) => {
               if (YEAR_FIELDS.has(field.name)) {
@@ -226,10 +333,20 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           </fieldset>
         )}
 
-        <button type="submit" disabled={pending || busy || !current || !("fields" in current)}>
+        <button
+          type="submit"
+          disabled={
+            pending ||
+            busy ||
+            (!isDownload && (!current || !("fields" in current)))
+          }
+        >
           Start run
         </button>
       </form>
+
+      {isDownload && downloadError && <p role="alert">{downloadError}</p>}
+      {isDownload && downloadMessage && <p>{downloadMessage}</p>}
 
       {errors.length > 0 && (
         <ul role="alert">

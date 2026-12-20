@@ -373,6 +373,121 @@ describe("RunForm", () => {
   });
 });
 
+describe("RunTable download runs", () => {
+  const download = (overrides: Partial<RunStatus> = {}) =>
+    run({
+      runType: "DOWNLOAD",
+      state: "RUNNING",
+      sport: "nfl",
+      correlationId: "job-1",
+      ...overrides,
+    });
+
+  it("starts the download ETA countdown when the total becomes known, not at mount", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <RunTable
+          runs={[download({ progress: null })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/Calculating…/)).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(20000);
+      });
+      rerender(
+        <RunTable
+          runs={[download({ progress: { current: 0, total: 10, percent: 0 } })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/00:02:45 remaining/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("enables Cancel for a running download", () => {
+    render(
+      <RunTable runs={[download()]} baseUrl="http://localhost" port={8287} />,
+    );
+
+    const cancel = screen.getByRole("button", { name: "Cancel current run" });
+    expect((cancel as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the final message in the collapsed messages panel", () => {
+    render(
+      <RunTable
+        runs={[
+          download({
+            state: "IDLE",
+            outcome: "COMPLETED",
+            result: "Downloaded 32 teams for 2008",
+          }),
+        ]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    expect(screen.getByText("Messages")).toBeTruthy();
+    expect(screen.getByText("Downloaded 32 teams for 2008")).toBeTruthy();
+  });
+
+  it("shows the season type name in the download request metadata", () => {
+    render(
+      <RunTable
+        runs={[
+          download({
+            state: "IDLE",
+            outcome: "COMPLETED",
+            requestBody: { seasons: [2008], seasonType: 2 },
+          }),
+        ]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    expect(screen.getByText("Regular season (2)")).toBeTruthy();
+  });
+
+  it("counts the download ETA down each second and resets when progress changes", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <RunTable
+          runs={[download({ progress: { current: 2, total: 10, percent: 20 } })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/00:02:15 remaining/)).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.getByText(/00:02:10 remaining/)).toBeTruthy();
+
+      rerender(
+        <RunTable
+          runs={[download({ progress: { current: 3, total: 10, percent: 30 } })]}
+          baseUrl="http://localhost"
+          port={8287}
+        />,
+      );
+      expect(screen.getByText(/00:02:00 remaining/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("RunTable saved networks and run again", () => {
   const body = { sport: "mlb", numberOfBatchIterations: 3 };
   const batch = (overrides: Partial<RunStatus> = {}) =>

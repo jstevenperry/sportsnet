@@ -51,24 +51,28 @@ EXPECTED_NAMES = (
     "driveScorePctAgainst",
     "driveOffensiveToPctAgainst",
     "expectedPtsByAllDefense",
+    "homeWinLossRatio",
+    "awayWinLossRatio",
 )
 
 
 def test_nfl_schema_contract() -> None:
     assert NFL.sport_id == "nfl"
-    assert NFL.feature_schema_version == "nfl-season-v1"
+    assert NFL.feature_schema_version == "nfl-season-v2"
     assert FEATURE_NAMES == NFL.feature_names == EXPECTED_NAMES
-    assert NFL.input_width == 46
+    assert NFL.input_width == 48
     assert NFL.output_classes == tuple(range(6))
     assert NFL.season_years == tuple(range(2009, 2024))
-    assert NFL.training_years == tuple(range(2009, 2023))
+    assert NFL.training_years == tuple(range(2009, 2027))
     assert NFL.smoothing_multiplicities == (1, 1, 1, 2, 2, 2)
 
 
 @pytest.mark.parametrize("smoothing", [False, True])
 def test_nfl_smoothing_is_optional_and_preserves_input(smoothing: bool) -> None:
     season = {
-        f"Team {label}": SeasonData("nfl", 2022, f"Team {label}", (float(label),) * 46)
+        f"Team {label}": SeasonData(
+            "nfl", 2022, f"Team {label}", (float(label),) * NFL.input_width
+        )
         for label in range(6)
     }
     participants = tuple(
