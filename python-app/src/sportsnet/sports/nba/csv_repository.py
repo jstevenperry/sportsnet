@@ -7,9 +7,11 @@ from pathlib import Path
 from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.models import SeasonData, TournamentParticipant
 from sportsnet.sports.csv_values import parse_statistic
+from sportsnet.sports.games import read_team_games_ratios
 from sportsnet.sports.nba.module import (
     ADVANCED_FEATURE_NAMES,
     COMMON_FEATURE_NAMES,
+    GAME_RATIO_FEATURE_NAMES,
     NBA,
     OPPONENT_FEATURE_NAMES,
     TEAM_FEATURE_NAMES,
@@ -73,6 +75,15 @@ def load_nba_season(directory: Path, year: int) -> dict[str, SeasonData]:
     advanced = _parse_advanced_file(directory / ADVANCED_STATS_FILE)
     if set(team) != set(opponent) or set(team) != set(advanced):
         raise ValidationError(f"{directory}: incomplete NBA team join for {year}")
+    ratios = read_team_games_ratios(
+        directory, canonicalize_team, exclude_equal_scores=True
+    )
+    missing_games = sorted(set(team) - set(ratios))
+    if missing_games:
+        raise ValidationError(
+            f"{directory} for year {year}: missing games file for teams: "
+            f"{missing_games}"
+        )
     result: dict[str, SeasonData] = {}
     for name in sorted(team):
         values: dict[str, float] = {}
@@ -80,6 +91,7 @@ def load_nba_season(directory: Path, year: int) -> dict[str, SeasonData]:
         values.update(team[name])
         values.update(opponent[name])
         values.update(advanced[name][1])
+        values.update(zip(GAME_RATIO_FEATURE_NAMES, ratios[name], strict=True))
         features = tuple(values[feature] for feature in NBA.feature_names)
         if len(features) != NBA.input_width or not all(map(math.isfinite, features)):
             raise ValidationError(f"{directory}: invalid NBA feature vector for {name}")

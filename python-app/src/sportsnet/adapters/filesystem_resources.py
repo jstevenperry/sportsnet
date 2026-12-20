@@ -118,6 +118,7 @@ class FilesystemDatasetProvider:
                 paths = (
                     *(directory / name for name in _NBA_SEASON_FILES),
                     directory / PARTICIPANT_FILE,
+                    *sorted(directory.glob("games_*.json")),
                 )
             elif key[0] == "nfl":
                 paths = (
@@ -285,7 +286,10 @@ class FilesystemDatasetProvider:
         elif key[0] == "cfb":
             paths = tuple(directory / name for name in _CFB_SEASON_FILES)
         elif key[0] == "nba":
-            paths = tuple(directory / name for name in _NBA_SEASON_FILES)
+            paths = (
+                *(directory / name for name in _NBA_SEASON_FILES),
+                *sorted(directory.glob("games_*.json")),
+            )
         elif key[0] == "nfl":
             paths = (
                 *(directory / f"Team-{kind}.csv" for kind in ("Offense", "Defense")),

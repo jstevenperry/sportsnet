@@ -42,8 +42,17 @@ def _ratio(wins: int, losses: int) -> float:
     return wins / total if total > 0 else 0.0
 
 
-def home_away_ratios(games: Sequence[Game], abbreviation: str) -> tuple[float, float]:
-    """Return (home W/(W+L), away W/(W+L)) using only final games."""
+def home_away_ratios(
+    games: Sequence[Game],
+    abbreviation: str,
+    *,
+    exclude_equal_scores: bool = False,
+) -> tuple[float, float]:
+    """Return (home W/(W+L), away W/(W+L)) using only final games.
+
+    When ``exclude_equal_scores`` is true, final games with equal scores are
+    skipped for both teams.
+    """
     home_wins = home_losses = away_wins = away_losses = 0
     for game in games:
         if game.get("status_state") != FINAL_STATE:
@@ -52,6 +61,8 @@ def home_away_ratios(games: Sequence[Game], abbreviation: str) -> tuple[float, f
         visitor = _side(game, "visitor_team")
         home_score = _score(game, "home_team_score")
         visitor_score = _score(game, "visitor_team_score")
+        if exclude_equal_scores and home_score == visitor_score:
+            continue
         if home.get("abbreviation") == abbreviation:
             if home_score > visitor_score:
                 home_wins += 1
@@ -77,7 +88,10 @@ def _full_name(games: Sequence[Game], abbreviation: str, path: Path) -> str:
 
 
 def read_team_games_ratios(
-    directory: Path, canonicalize: Callable[[str], str]
+    directory: Path,
+    canonicalize: Callable[[str], str],
+    *,
+    exclude_equal_scores: bool = False,
 ) -> dict[str, tuple[float, float]]:
     """Map each canonical team name in a season directory to its ratios.
 
@@ -91,5 +105,7 @@ def read_team_games_ratios(
         team = canonicalize(_full_name(games, abbreviation, path))
         if team in ratios:
             raise ValidationError(f"{directory}: duplicate games file for {team!r}")
-        ratios[team] = home_away_ratios(games, abbreviation)
+        ratios[team] = home_away_ratios(
+            games, abbreviation, exclude_equal_scores=exclude_equal_scores
+        )
     return ratios
