@@ -80,13 +80,13 @@ export async function startDownload(
   port: number,
   sport: string,
   seasons: string[],
-  seasonType: string,
+  seasonTypes: string[],
   fetchImpl: FetchLike = fetch,
 ): Promise<DownloadStartResult> {
   const params = new URLSearchParams({
     sport,
     season: seasonParam(seasons),
-    season_type: seasonType,
+    season_type: seasonTypes.join(","),
   });
   let response: Response;
   try {

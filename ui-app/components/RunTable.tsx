@@ -48,6 +48,11 @@ function seasonTypeLabel(value: unknown): string {
   return match ? match.label : formatMetadataValue(value);
 }
 
+function seasonTypeLabels(value: unknown): string {
+  const values = Array.isArray(value) ? value : [value];
+  return values.map(seasonTypeLabel).join(", ");
+}
+
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
   const [now, setNow] = useState(() => Date.now());
   const busy = runs.some((run) => run.state === "RUNNING");
@@ -69,29 +74,31 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
       {newestFirst.map((run, index) => (
         <div key={`${run.correlationId ?? "run"}-${index}`} className="run-block">
         <dl className="run">
-          <div>
-            <dt>Run type</dt>
-            <dd>{run.runType ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>State</dt>
-            <dd>
-              <span className={`badge badge-${run.state.toLowerCase()}`}>
-                {run.state}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt>Sport</dt>
-            <dd>{run.sport ?? "—"}</dd>
+          <div className="run-group">
+            <div>
+              <dt>Run type</dt>
+              <dd>{run.runType ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>State</dt>
+              <dd>
+                <span className={`badge badge-${run.state.toLowerCase()}`}>
+                  {run.state}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Sport</dt>
+              <dd>{run.sport ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Activity</dt>
+              <dd>{run.activity ?? "—"}</dd>
+            </div>
           </div>
           <div>
             <dt>Correlation ID</dt>
             <dd className="id-cell">{run.correlationId ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>Activity</dt>
-            <dd>{run.activity ?? "—"}</dd>
           </div>
           <div>
             <dt>Progress</dt>
@@ -131,32 +138,32 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               )}
             </dd>
           </div>
-          <div>
-            <dt>Outcome</dt>
-            <dd>
-              {run.outcome ? (
-                <span className={`badge badge-${run.outcome.toLowerCase()}`}>
-                  {run.outcome}
-                </span>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Elapsed time</dt>
-            <dd>{formatElapsed(run, now)}</dd>
+          <div className="run-group">
+            <div>
+              <dt>Elapsed time</dt>
+              <dd>{formatElapsed(run, now)}</dd>
+            </div>
+            {run.savedNetworks !== null && (
+              <div>
+                <dt>Saved networks</dt>
+                <dd>{run.savedNetworks}</dd>
+              </div>
+            )}
+            {run.outcome && (
+              <div>
+                <dt>Outcome</dt>
+                <dd>
+                  <span className={`badge badge-${run.outcome.toLowerCase()}`}>
+                    {run.outcome}
+                  </span>
+                </dd>
+              </div>
+            )}
           </div>
           {run.endedAtMillis !== null && run.endedAtMillis !== undefined && (
             <div>
               <dt>Completed at</dt>
               <dd>{new Date(run.endedAtMillis).toLocaleString()}</dd>
-            </div>
-          )}
-          {run.savedNetworks !== null && (
-            <div>
-              <dt>Saved networks</dt>
-              <dd>{run.savedNetworks}</dd>
             </div>
           )}
           {run.runType === "BATCH_TRAINING" &&
@@ -182,8 +189,8 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   <div key={key} className="metadata-chip">
                     <dt>{key}</dt>
                     <dd>
-                      {run.runType === "DOWNLOAD" && key === "seasonType"
-                        ? seasonTypeLabel(value)
+                      {run.runType === "DOWNLOAD" && key === "seasonTypes"
+                        ? seasonTypeLabels(value)
                         : formatMetadataValue(value)}
                     </dd>
                   </div>

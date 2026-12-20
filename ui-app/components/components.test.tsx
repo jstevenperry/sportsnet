@@ -255,6 +255,29 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
+  it("offers season types as checkboxes, with several selectable at once", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    fireEvent.change(screen.getByLabelText("Run type"), {
+      target: { value: "DOWNLOAD" },
+    });
+
+    const group = screen.getByRole("group", { name: /Season type/ });
+    expect(within(group).queryAllByRole("radio")).toHaveLength(0);
+    expect(
+      (within(group).getByRole("checkbox", { name: "Regular season (2)" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Postseason (3)" }));
+    expect(
+      (within(group).getByRole("checkbox", { name: "Postseason (3)" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(
+      (within(group).getByRole("checkbox", { name: "Regular season (2)" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+
   it("has no per-field use checkboxes", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     await screen.findByText("maxNumberOfTrainingEpochs");
@@ -446,7 +469,7 @@ describe("RunTable download runs", () => {
           download({
             state: "IDLE",
             outcome: "COMPLETED",
-            requestBody: { seasons: [2008], seasonType: 2 },
+            requestBody: { seasons: [2008], seasonTypes: [2] },
           }),
         ]}
         baseUrl="http://localhost"
@@ -455,6 +478,24 @@ describe("RunTable download runs", () => {
     );
 
     expect(screen.getByText("Regular season (2)")).toBeTruthy();
+  });
+
+  it("lists every season type name in the download request metadata", () => {
+    render(
+      <RunTable
+        runs={[
+          download({
+            state: "IDLE",
+            outcome: "COMPLETED",
+            requestBody: { seasons: [2008], seasonTypes: [2, 3] },
+          }),
+        ]}
+        baseUrl="http://localhost"
+        port={8287}
+      />,
+    );
+
+    expect(screen.getByText("Regular season (2), Postseason (3)")).toBeTruthy();
   });
 
   it("counts the download ETA down each second and resets when progress changes", () => {
@@ -544,6 +585,27 @@ describe("RunTable saved networks and run again", () => {
 
     expect(screen.getByText("Saved networks")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("groups RUN TYPE, STATE, SPORT, and ACTIVITY on one line, and ELAPSED TIME, SAVED NETWORKS, and OUTCOME on another", () => {
+    render(<RunTable runs={[batch()]} />);
+
+    const first = screen.getByText("Run type").closest(".run-group");
+    expect(first).not.toBeNull();
+    expect(first?.textContent).toContain("State");
+    expect(first?.textContent).toContain("Sport");
+    expect(first?.textContent).toContain("Activity");
+    const second = screen.getByText("Elapsed time").closest(".run-group");
+    expect(second).not.toBe(first);
+    const text = second?.textContent ?? "";
+    expect(text.indexOf("Elapsed time")).toBeLessThan(text.indexOf("Saved networks"));
+    expect(text.indexOf("Saved networks")).toBeLessThan(text.indexOf("Outcome"));
+  });
+
+  it("hides the OUTCOME field until an outcome is known", () => {
+    render(<RunTable runs={[run({ state: "RUNNING", outcome: null })]} />);
+
+    expect(screen.queryByText("Outcome")).toBeNull();
   });
 
   it("shows request metadata and data locations for a simulation run", () => {

@@ -57,6 +57,18 @@ def _create_nba_data(root: Path) -> None:
             directory / ADVANCED_STATS_FILE,
             [["g"] * 31, ["h"] * 31, *advanced_rows],
         )
+        for index, team in enumerate(TEAMS):
+            abbreviation = f"T{index}"
+            game = {
+                "status_state": "final",
+                "home_team": {"full_name": team, "abbreviation": abbreviation},
+                "visitor_team": {"full_name": "Opponent", "abbreviation": "OPP"},
+                "home_team_score": 100,
+                "visitor_team_score": 90,
+            }
+            (directory / f"games_{abbreviation}.json").write_text(
+                json.dumps({"data": [game]}), encoding="utf-8"
+            )
 
 
 @pytest.fixture
@@ -66,7 +78,7 @@ def sample_request() -> dict:
         "yearsToEvaluateNetwork": [2022],
         "numberOfBatchIterations": 2,
         "networkStructureAlgorithm": "USER_DEFINED",
-        "networkLayout": "49x8x6",
+        "networkLayout": "51x8x6",
         "maxNumberOfTrainingEpochs": 1,
         "maxNetworkError": 1.0,
         "networkPerformanceThreshold": 0,

@@ -337,7 +337,8 @@ evaluation, tournaments, and persistence.
 returns `202` with a `jobId`. `season` accepts a comma-separated list of years (for example
 `2008,2009`) or the special value `ALL`, which covers 2000 through the current year inclusive.
 Mixing `ALL` with years is rejected with `400`. `season_type` is optional
-(1 preseason, 2 regular season, 3 postseason; default 2). Poll
+(1 preseason, 2 regular season, 3 postseason; default 2). It accepts a comma-separated list
+(for example `2,3`); all selected types are merged into one games file per team and season. Poll
 `GET /admin/downloads/{jobId}` for `state`, `seasons`, `filesWritten`,
 `failedRequests`, `failedTeams` (each entry has `season`, `teamId`, `abbreviation`, and `error` for a games file that still needs a manual download), `lastError`, and `elapsedSeconds` (live while running, fixed once finished). Only one job runs at a time; a second request
 returns `409` with `details.activeJobId`.

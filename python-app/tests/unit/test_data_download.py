@@ -716,6 +716,61 @@ def test_nba_sends_season_type_name_and_keeps_matching_games(tmp_path: Path) -> 
     assert [game["id"] for game in written["data"]] == [900]
 
 
+def test_nba_multiple_season_types_merge_into_one_games_file(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    home = nba_team(1, "CHA")
+    visitor = nba_team(101, "OPP")
+    body = {
+        "data": [
+            nba_game(
+                game_id=900, season=2008, postseason=True, home=home, visitor=visitor
+            ),
+            nba_game(
+                game_id=901, season=2008, postseason=False, home=home, visitor=visitor
+            ),
+        ],
+        "meta": {"next_cursor": None, "per_page": 100},
+    }
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "CHA")]}),
+        lambda request: json_response(body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008, "regular,playoffs")
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    assert snapshot["seasonTypes"] == ["regular", "playoffs"]
+    requested = [
+        request.url.params.get_list("season_types[]")
+        for _, request in recorder.requests[1:]
+    ]
+    assert requested == [["regular"], ["playoffs"]]
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
+    )
+    assert sorted(game["id"] for game in written["data"]) == [900, 901]
+
+
+@pytest.mark.parametrize("season_type", ["regular,2", "regular,regular", "regular,"])
+def test_nba_rejects_invalid_season_type_list(tmp_path: Path, season_type: str) -> None:
+    clock = FakeClock()
+    service = make_service(
+        tmp_path,
+        router(
+            lambda: json_response({}), lambda r: json_response({}), Recorder(), clock
+        ),
+        clock,
+    )
+
+    with pytest.raises(SportsnetError):
+        service.start("nba", 2008, season_type)
+
+
 def test_nba_playin_game_must_be_postseason(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()

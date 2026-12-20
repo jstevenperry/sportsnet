@@ -81,7 +81,7 @@ def _rules_for(sport: str) -> _SportRules:
     return _NBA_RULES if sport.upper() == "NBA" else _NFL_RULES
 
 
-def _resolve_season_type(sport: str, season_type: int | str | None) -> int | str:
+def resolve_season_type(sport: str, season_type: int | str | None) -> int | str:
     """Return the season type in the form the sport's API expects.
 
     NBA takes a name (for example "regular"). NFL takes an integer.
@@ -91,7 +91,7 @@ def _resolve_season_type(sport: str, season_type: int | str | None) -> int | str
             return "regular"
         if isinstance(season_type, str) and season_type in NBA_SEASON_TYPE_POSTSEASON:
             return season_type
-        raise SportsnetError(
+        raise ValidationError(
             f"invalid NBA season type: {season_type!r} "
             f"(expected one of {', '.join(NBA_SEASON_TYPE_POSTSEASON)})"
         )
@@ -102,7 +102,28 @@ def _resolve_season_type(sport: str, season_type: int | str | None) -> int | str
     if isinstance(season_type, int) and not isinstance(season_type, bool):
         if season_type >= 1:
             return season_type
-    raise SportsnetError(f"invalid NFL season type: {season_type!r}")
+    raise ValidationError(f"invalid NFL season type: {season_type!r}")
+
+
+def resolve_season_types(
+    sport: str, season_type: int | str | Sequence[int | str] | None
+) -> tuple[int | str, ...]:
+    """Return one or more season types, each in the form the sport's API expects.
+
+    A string may hold comma-separated types (for example "regular,playoffs").
+    """
+    if season_type is None:
+        return (resolve_season_type(sport, None),)
+    if isinstance(season_type, str):
+        parts: list[int | str] = list(season_type.split(","))
+    elif isinstance(season_type, (int, str)):
+        parts = [season_type]
+    else:
+        parts = list(season_type)
+    resolved = tuple(resolve_season_type(sport, part) for part in parts)
+    if len(set(resolved)) != len(resolved):
+        raise ValidationError(f"duplicate season type in {season_type!r}")
+    return resolved
 
 
 def _expected_postseason(season_type: int | str) -> bool:
@@ -221,7 +242,7 @@ class DownloadJob:
     job_id: str
     sport: str
     seasons: list[int]
-    season_type: int | str
+    season_types: tuple[int | str, ...]
     state: JobState = JobState.RUNNING
     files_written: int = 0
     failed_requests: int = 0
@@ -242,7 +263,7 @@ class DownloadJob:
                 "state": self.state.value,
                 "sport": self.sport,
                 "seasons": list(self.seasons),
-                "seasonType": self.season_type,
+                "seasonTypes": list(self.season_types),
                 "filesWritten": self.files_written,
                 "failedRequests": self.failed_requests,
                 "failedTeams": [dict(entry) for entry in self.failed_teams],
@@ -309,11 +330,11 @@ class DownloadService:
         self,
         sport: str,
         seasons: Sequence[int],
-        season_type: int | str | None = None,
+        season_type: int | str | Sequence[int | str] | None = None,
     ) -> DownloadJob:
         if not _SPORT_PATTERN.fullmatch(sport):
             raise SportsnetError(f"invalid sport: {sport!r}")
-        season_type = _resolve_season_type(sport, season_type)
+        season_types = resolve_season_types(sport, season_type)
         if not self._api_token:
             raise MissingApiTokenError("BALLDONTLIE_API_TOKEN is not set")
         with self._lock:
@@ -323,7 +344,7 @@ class DownloadService:
                 job_id=str(uuid.uuid4()),
                 sport=sport,
                 seasons=list(seasons),
-                season_type=season_type,
+                season_types=season_types,
             )
             self._jobs[job.job_id] = job
             self._active_job_id = job.job_id
@@ -331,7 +352,10 @@ class DownloadService:
                 RunType.DOWNLOAD,
                 sport,
                 job.job_id,
-                request_body={"seasons": list(seasons), "seasonType": season_type},
+                request_body={
+                    "seasons": list(seasons),
+                    "seasonTypes": list(season_types),
+                },
             )
         thread = threading.Thread(
             target=self._run,
@@ -361,11 +385,11 @@ class DownloadService:
     def _run(self, job: DownloadJob) -> None:
         job.started_at = self._clock()
         logger.info(
-            "download job %s started sport=%s seasons=%s season_type=%s",
+            "download job %s started sport=%s seasons=%s season_types=%s",
             job.job_id,
             job.sport,
             ",".join(str(season) for season in job.seasons),
-            job.season_type,
+            job.season_types,
         )
         client = BalldontlieClient(
             api_token=self._api_token or "",
@@ -506,10 +530,17 @@ class DownloadService:
                 f"Season {season}: fetching games for {abbreviation}",
                 Progress(current=job.progress_current, total=job.progress_total),
             )
-            fetched = self._fetch_game_pages(
-                job, client, season, team_id, abbreviation, rules
-            )
-            if fetched is None:
+            checked: list[tuple[dict[str, Any], bytes | None]] = []
+            for season_type in job.season_types:
+                fetched = self._fetch_game_pages(
+                    job, client, season, team_id, abbreviation, rules, season_type
+                )
+                if fetched is None:
+                    break
+                checked.append(
+                    _check_games(fetched, season, abbreviation, season_type, rules)
+                )
+            if len(checked) != len(job.season_types):
                 with job._lock:
                     job.failed_teams.append(
                         {
@@ -520,26 +551,7 @@ class DownloadService:
                         }
                     )
                 continue
-            payload, raw_content = fetched
-            payload, dropped_game_ids = _drop_postseason_mismatches(
-                payload, _expected_postseason(job.season_type), rules
-            )
-            if dropped_game_ids:
-                logger.warning(
-                    "skipped postseason-flagged games season=%d abbreviation=%s "
-                    "game_ids=%s",
-                    season,
-                    abbreviation,
-                    dropped_game_ids,
-                )
-            _validate_games(
-                payload,
-                abbreviation,
-                season,
-                _expected_postseason(job.season_type),
-                rules,
-            )
-            logger.info("validation passed check=games team=%s", abbreviation)
+            payload, raw_content = _merge_game_payloads(checked)
             if not payload["data"]:
                 logger.info(
                     "no games returned season=%d team_id=%d abbreviation=%s",
@@ -559,9 +571,7 @@ class DownloadService:
                 path.replace(archived)
                 logger.info("renamed existing file to %s", archived)
             content = (
-                raw_content
-                if raw_content is not None and not dropped_game_ids
-                else json.dumps(payload).encode()
+                raw_content if raw_content is not None else json.dumps(payload).encode()
             )
             _write_atomic(path, content)
             with job._lock:
@@ -591,6 +601,7 @@ class DownloadService:
         team_id: int,
         abbreviation: str,
         rules: _SportRules,
+        season_type: int | str,
     ) -> tuple[dict[str, Any], bytes | None] | None:
         """Return the combined games body and, for a single page, its raw bytes.
 
@@ -604,7 +615,7 @@ class DownloadService:
             params = (
                 ("seasons[]", str(season)),
                 ("team_ids[]", str(team_id)),
-                ("season_types[]", str(job.season_type)),
+                ("season_types[]", str(season_type)),
             )
             if rules.page_size is not None:
                 params += (("per_page", str(rules.page_size)),)
@@ -791,6 +802,44 @@ def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int,
         seen_abbreviations.add(abbreviation)
         teams.append((team_id, abbreviation))
     return teams
+
+
+def _check_games(
+    fetched: tuple[dict[str, Any], bytes | None],
+    season: int,
+    abbreviation: str,
+    season_type: int | str,
+    rules: _SportRules,
+) -> tuple[dict[str, Any], bytes | None]:
+    """Drop mismatched postseason games, validate, and keep raw bytes if unchanged."""
+    payload, raw_content = fetched
+    expect_postseason = _expected_postseason(season_type)
+    payload, dropped_game_ids = _drop_postseason_mismatches(
+        payload, expect_postseason, rules
+    )
+    if dropped_game_ids:
+        logger.warning(
+            "skipped postseason-flagged games season=%d abbreviation=%s game_ids=%s",
+            season,
+            abbreviation,
+            dropped_game_ids,
+        )
+    _validate_games(payload, abbreviation, season, expect_postseason, rules)
+    logger.info("validation passed check=games team=%s", abbreviation)
+    return payload, None if dropped_game_ids else raw_content
+
+
+def _merge_game_payloads(
+    parts: list[tuple[dict[str, Any], bytes | None]],
+) -> tuple[dict[str, Any], bytes | None]:
+    """Combine one team's games across season types.
+
+    Raw bytes are kept only when a single season type was fetched.
+    """
+    if len(parts) == 1:
+        return parts[0]
+    data = [game for payload, _ in parts for game in payload["data"]]
+    return {"data": data, "meta": parts[-1][0]["meta"]}, None
 
 
 def _validate_games(

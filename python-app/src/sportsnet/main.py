@@ -30,6 +30,7 @@ from sportsnet.application.batch import BatchService
 from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
+from sportsnet.application.predictions import predictions_source
 from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
@@ -37,6 +38,7 @@ from sportsnet.domain.errors import ConflictError
 from sportsnet.ports import NoFreePortError, bind_first_free_port
 from sportsnet.sports.cfb.module import CFB
 from sportsnet.sports.mlb.module import MLB
+from sportsnet.sports.nba.csv_repository import canonicalize_team
 from sportsnet.sports.nba.module import NBA
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.nfl.module import NFL
@@ -126,6 +128,7 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
         allow_origins=settings.cors_allowed_origins,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type"],
+        expose_headers=["X-Networks-Used"],
     )
     app.add_middleware(
         RequestSizeLimitMiddleware,
@@ -245,6 +248,10 @@ def create_application() -> FastAPI:
             api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
             throttle=RequestThrottle(request_interval_from_env(os.environ)),
             status=status,
+        ),
+        predictions=predictions_source(
+            provider.data_root,
+            {"NBA": canonicalize_team},
         ),
     )
     return create_app(settings, dependencies)

@@ -1,0 +1,109 @@
+import { fetchSchedule } from "@/lib/predictions-client";
+import { type PredictionSchedule } from "@/lib/predictions";
+import { parseRankingCsv, type ParsedRanking } from "@/lib/ranking-table";
+import { startRun, type RunResult } from "@/lib/run-client";
+
+// Run state lives outside React so a run keeps going, and keeps its result, when its view unmounts.
+export type RunPhase = "idle" | "loading" | "simulating" | "ready" | "error";
+
+export interface RunState {
+  phase: RunPhase;
+  error: string | null;
+  lookbackInput: string;
+  startedAt: number | null;
+  schedule: PredictionSchedule | null;
+  ranking: ParsedRanking | null;
+  networksUsed: number | null;
+}
+
+export interface PredictionApi {
+  fetchSchedule: typeof fetchSchedule;
+  startRun: typeof startRun;
+  parseRankingCsv: typeof parseRankingCsv;
+}
+
+export interface PredictionRunInput {
+  baseUrl: string;
+  port: number;
+  lookbackInput: string;
+}
+
+const IDLE: RunState = {
+  phase: "idle",
+  error: null,
+  lookbackInput: "7",
+  startedAt: null,
+  schedule: null,
+  ranking: null,
+  networksUsed: null,
+};
+const defaultApi: PredictionApi = { fetchSchedule, startRun, parseRankingCsv };
+const states = new Map<string, RunState>();
+const listeners = new Set<() => void>();
+
+export function getRunState(sport: string): RunState {
+  return states.get(sport) ?? IDLE;
+}
+
+export function subscribeToRuns(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function clearPredictionRuns(): void {
+  states.clear();
+}
+
+function update(sport: string, patch: Partial<RunState>): void {
+  states.set(sport, { ...getRunState(sport), ...patch });
+  listeners.forEach((listener) => listener());
+}
+
+// Starts a run for one sport. A second start while a run is in progress is ignored.
+export async function runPrediction(
+  sport: string,
+  input: PredictionRunInput,
+  api: PredictionApi = defaultApi,
+): Promise<void> {
+  const current = getRunState(sport);
+  if (current.phase === "loading" || current.phase === "simulating") return;
+
+  update(sport, {
+    phase: "loading",
+    error: null,
+    ranking: null,
+    networksUsed: null,
+    lookbackInput: input.lookbackInput,
+    startedAt: Date.now(),
+  });
+  try {
+    const loaded = await api.fetchSchedule({
+      baseUrl: input.baseUrl,
+      port: input.port,
+      sport,
+      lookbackDays: Number(input.lookbackInput),
+    });
+    update(sport, { schedule: loaded, phase: "simulating" });
+    const result: RunResult = await api.startRun({
+      baseUrl: input.baseUrl,
+      port: input.port,
+      sport,
+      runType: "SIMULATION",
+      body: { tournamentYear: loaded.tournamentYear },
+    });
+    if (!result.ok) {
+      update(sport, { phase: "error", error: result.message });
+      return;
+    }
+    const parsed = api.parseRankingCsv(result.text);
+    if (!parsed) {
+      update(sport, { phase: "error", error: "The simulation did not return a ranking." });
+      return;
+    }
+    update(sport, { ranking: parsed, networksUsed: result.networksUsed ?? null, phase: "ready" });
+  } catch (caught) {
+    update(sport, { phase: "error", error: caught instanceof Error ? caught.message : "Prediction failed." });
+  }
+}

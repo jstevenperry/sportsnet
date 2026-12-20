@@ -2,10 +2,10 @@
 
 from collections.abc import Mapping
 from types import NoneType, UnionType
-from typing import Literal, Union, get_args, get_origin
+from typing import Annotated, Literal, Union, get_args, get_origin
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -284,6 +284,17 @@ def create_sport_router(
         if dependencies.tournaments is None:
             return ()
         return dependencies.tournaments.years(sport_id)
+
+    @router.get(
+        "/predictions/schedule",
+        dependencies=[Depends(unknown_query_parameters({"lookbackDays"}))],
+    )
+    def predictions_schedule(
+        lookback_days: Annotated[int, Query(alias="lookbackDays")] = 7,
+    ) -> Mapping[str, object]:
+        if dependencies.predictions is None:
+            raise NotFoundError("predictions are not configured")
+        return dependencies.predictions(sport_id, lookback_days)
 
     @router.get(
         "/trainingYears", dependencies=[Depends(unknown_query_parameters(set()))]

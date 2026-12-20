@@ -132,7 +132,7 @@ def test_completed_job_registers_download_run_and_ends_completed(
     run = _run_snapshot(status, job.job_id)
     assert run["runType"] == RunType.DOWNLOAD.value
     assert run["sport"] == "NFL"
-    assert run["requestBody"] == {"seasons": [2008], "seasonType": 2}
+    assert run["requestBody"] == {"seasons": [2008], "seasonTypes": [2]}
     assert run["state"] == "IDLE"
     assert run["outcome"] == Outcome.COMPLETED.value
     assert str(run["result"]).startswith("Finished.")
