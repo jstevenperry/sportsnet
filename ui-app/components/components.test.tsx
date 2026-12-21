@@ -255,27 +255,14 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
-  it("offers season types as checkboxes, with several selectable at once", async () => {
+  it("has no season type checkboxes for downloads", () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     fireEvent.change(screen.getByLabelText("Run type"), {
       target: { value: "DOWNLOAD" },
     });
 
-    const group = screen.getByRole("group", { name: /Season type/ });
-    expect(within(group).queryAllByRole("radio")).toHaveLength(0);
-    expect(
-      (within(group).getByRole("checkbox", { name: "Regular season (2)" }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
-    fireEvent.click(within(group).getByRole("checkbox", { name: "Postseason (3)" }));
-    expect(
-      (within(group).getByRole("checkbox", { name: "Postseason (3)" }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
-    expect(
-      (within(group).getByRole("checkbox", { name: "Regular season (2)" }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
+    expect(screen.queryByRole("group", { name: /Season type/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Regular season (2)" })).toBeNull();
   });
 
   it("has no per-field use checkboxes", async () => {
@@ -462,14 +449,14 @@ describe("RunTable download runs", () => {
     expect(screen.getByText("Downloaded 32 teams for 2008")).toBeTruthy();
   });
 
-  it("shows the season type name in the download request metadata", () => {
+  it("shows the request metadata values without season type labels", () => {
     render(
       <RunTable
         runs={[
           download({
             state: "IDLE",
             outcome: "COMPLETED",
-            requestBody: { seasons: [2008], seasonTypes: [2] },
+            requestBody: { seasons: [2008] },
           }),
         ]}
         baseUrl="http://localhost"
@@ -477,25 +464,7 @@ describe("RunTable download runs", () => {
       />,
     );
 
-    expect(screen.getByText("Regular season (2)")).toBeTruthy();
-  });
-
-  it("lists every season type name in the download request metadata", () => {
-    render(
-      <RunTable
-        runs={[
-          download({
-            state: "IDLE",
-            outcome: "COMPLETED",
-            requestBody: { seasons: [2008], seasonTypes: [2, 3] },
-          }),
-        ]}
-        baseUrl="http://localhost"
-        port={8287}
-      />,
-    );
-
-    expect(screen.getByText("Regular season (2), Postseason (3)")).toBeTruthy();
+    expect(screen.getByText("[2008]")).toBeTruthy();
   });
 
   it("counts the download ETA down each second and resets when progress changes", () => {

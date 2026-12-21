@@ -4,7 +4,6 @@ import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
 import { formatDuration } from "@/lib/format-duration";
 import {
-  SEASON_TYPE_LABELS,
   downloadEtaSeconds,
   fetchDownloadJob,
   type DownloadJobDetails,
@@ -34,16 +33,6 @@ function formatMetadataValue(value: unknown): string {
     return JSON.stringify(value);
   }
   return String(value);
-}
-
-function seasonTypeLabel(value: unknown): string {
-  const match = SEASON_TYPE_LABELS.find((type) => type.value === String(value));
-  return match ? match.label : formatMetadataValue(value);
-}
-
-function seasonTypeLabels(value: unknown): string {
-  const values = Array.isArray(value) ? value : [value];
-  return values.map(seasonTypeLabel).join(", ");
 }
 
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
@@ -182,9 +171,7 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   <div key={key} className="metadata-chip">
                     <dt>{key}</dt>
                     <dd>
-                      {run.runType === "DOWNLOAD" && key === "seasonTypes"
-                        ? seasonTypeLabels(value)
-                        : formatMetadataValue(value)}
+                      {formatMetadataValue(value)}
                     </dd>
                   </div>
                 ))}

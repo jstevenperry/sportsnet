@@ -15,7 +15,7 @@ from sportsnet.application.data_download import (
 
 
 def test_to_dict_uses_camel_case_keys_and_current_counts() -> None:
-    job = DownloadJob(job_id="job-9", sport="NFL", seasons=[2008], season_types=(3,))
+    job = DownloadJob(job_id="job-9", sport="NFL", seasons=[2008])
     job.state = JobState.COMPLETED_WITH_ERRORS
     job.files_written = 4
     job.failed_requests = 2
@@ -30,7 +30,6 @@ def test_to_dict_uses_camel_case_keys_and_current_counts() -> None:
         "state": "completed_with_errors",
         "sport": "NFL",
         "seasons": [2008],
-        "seasonTypes": [3],
         "filesWritten": 4,
         "failedRequests": 2,
         "failedTeams": [{"teamId": 1, "abbreviation": "BUF", "error": "boom"}],

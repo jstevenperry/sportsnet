@@ -10,9 +10,7 @@ import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
 import {
   ALL_SEASONS,
-  defaultSeasonTypeFor,
   downloadYearOptions,
-  seasonTypesFor,
   startDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
@@ -51,9 +49,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [result, setResult] = useState<RunResult | null>(null);
   const [pending, setPending] = useState(false);
   const [downloadYears, setDownloadYears] = useState<string[]>([]);
-  const [downloadSeasonTypes, setDownloadSeasonTypes] = useState<string[]>([
-    defaultSeasonTypeFor(sports[0] ?? ""),
-  ]);
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
@@ -153,11 +148,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       setDownloadMessage(null);
       return;
     }
-    if (downloadSeasonTypes.length === 0) {
-      setDownloadError("Select at least one season type.");
-      setDownloadMessage(null);
-      return;
-    }
     setDownloadError(null);
     setPending(true);
     const outcome = await startDownload(
@@ -165,7 +155,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       port,
       sport,
       downloadYears,
-      downloadSeasonTypes,
       fetchImpl,
     );
     setPending(false);
@@ -175,13 +164,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       setDownloadError(outcome.message);
       setDownloadMessage(null);
     }
-  }
-
-  function toggleDownloadSeasonType(value: string, checked: boolean) {
-    setDownloadSeasonTypes((prev) => {
-      const without = prev.filter((t) => t !== value);
-      return checked ? [...without, value] : without;
-    });
   }
 
   function toggleDownloadYear(value: string, checked: boolean) {
@@ -205,7 +187,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
             value={sport}
             onChange={(e) => {
               setSport(e.target.value);
-              setDownloadSeasonTypes([defaultSeasonTypeFor(e.target.value)]);
             }}
           >
 
@@ -233,25 +214,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
 
         {!isDownload && current && "error" in current && <p role="alert">{current.error}</p>}
         {!isDownload && !current && <p>Loading fields…</p>}
-
-        {isDownload && (
-          <fieldset>
-            <legend>Season type (required)</legend>
-            <div className="year-options">
-              {seasonTypesFor(sport).map((type) => (
-                <label key={type.value}>
-                  <input
-                    type="checkbox"
-                    value={type.value}
-                    checked={downloadSeasonTypes.includes(type.value)}
-                    onChange={(e) => toggleDownloadSeasonType(type.value, e.target.checked)}
-                  />
-                  {type.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
 
         {isDownload && (
           <fieldset>
