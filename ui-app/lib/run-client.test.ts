@@ -66,7 +66,7 @@ describe("startRun", () => {
       async () =>
         new Response("team,round\nA,1\n", {
           status: 200,
-          headers: { "Content-Type": "text/csv" },
+          headers: { "Content-Type": "text/csv", "X-Networks-Used": "3" },
         }),
     );
 
@@ -81,6 +81,7 @@ describe("startRun", () => {
       ok: true,
       status: 200,
       contentType: "text/csv",
+      networksUsed: 3,
       text: "team,round\nA,1\n",
     });
   });

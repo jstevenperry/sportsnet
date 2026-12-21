@@ -7,6 +7,8 @@ export type RunResult =
       ok: true;
       status: number;
       contentType: string | null;
+      // Set by the simulation route from the X-Networks-Used header.
+      networksUsed?: number;
       text: string;
     }
   | {
@@ -63,10 +65,12 @@ export async function startRun({
   }
 
   if (response.status === route.expectedStatus) {
+    const networksHeader = response.headers.get("X-Networks-Used");
     return {
       ok: true,
       status: response.status,
       contentType: response.headers.get("Content-Type"),
+      networksUsed: networksHeader !== null && /^\d+$/.test(networksHeader) ? Number(networksHeader) : undefined,
       text: await response.text(),
     };
   }

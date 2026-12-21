@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { RankingTable } from "@/components/RankingTable";
 import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
+import { formatDuration } from "@/lib/format-duration";
 import {
-  SEASON_TYPE_LABELS,
   downloadEtaSeconds,
   fetchDownloadJob,
   type DownloadJobDetails,
@@ -20,14 +20,6 @@ interface RunTableProps {
   fetchImpl?: FetchLike;
 }
 
-function formatDuration(totalSeconds: number): string {
-  const total = Math.max(0, Math.round(totalSeconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
-}
-
 function formatElapsed(run: RunStatus, now: number): string {
   const end = run.state === "RUNNING" ? now : run.endedAtMillis;
   if (typeof run.startedAtMillis !== "number" || typeof end !== "number") {
@@ -41,11 +33,6 @@ function formatMetadataValue(value: unknown): string {
     return JSON.stringify(value);
   }
   return String(value);
-}
-
-function seasonTypeLabel(value: unknown): string {
-  const match = SEASON_TYPE_LABELS.find((type) => type.value === String(value));
-  return match ? match.label : formatMetadataValue(value);
 }
 
 export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
@@ -69,29 +56,31 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
       {newestFirst.map((run, index) => (
         <div key={`${run.correlationId ?? "run"}-${index}`} className="run-block">
         <dl className="run">
-          <div>
-            <dt>Run type</dt>
-            <dd>{run.runType ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>State</dt>
-            <dd>
-              <span className={`badge badge-${run.state.toLowerCase()}`}>
-                {run.state}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt>Sport</dt>
-            <dd>{run.sport ?? "—"}</dd>
+          <div className="run-group">
+            <div>
+              <dt>Run type</dt>
+              <dd>{run.runType ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>State</dt>
+              <dd>
+                <span className={`badge badge-${run.state.toLowerCase()}`}>
+                  {run.state}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Sport</dt>
+              <dd>{run.sport ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Activity</dt>
+              <dd>{run.activity ?? "—"}</dd>
+            </div>
           </div>
           <div>
             <dt>Correlation ID</dt>
             <dd className="id-cell">{run.correlationId ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>Activity</dt>
-            <dd>{run.activity ?? "—"}</dd>
           </div>
           <div>
             <dt>Progress</dt>
@@ -131,32 +120,32 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               )}
             </dd>
           </div>
-          <div>
-            <dt>Outcome</dt>
-            <dd>
-              {run.outcome ? (
-                <span className={`badge badge-${run.outcome.toLowerCase()}`}>
-                  {run.outcome}
-                </span>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Elapsed time</dt>
-            <dd>{formatElapsed(run, now)}</dd>
+          <div className="run-group">
+            <div>
+              <dt>Elapsed time</dt>
+              <dd>{formatElapsed(run, now)}</dd>
+            </div>
+            {run.savedNetworks !== null && (
+              <div>
+                <dt>Saved networks</dt>
+                <dd>{run.savedNetworks}</dd>
+              </div>
+            )}
+            {run.outcome && (
+              <div>
+                <dt>Outcome</dt>
+                <dd>
+                  <span className={`badge badge-${run.outcome.toLowerCase()}`}>
+                    {run.outcome}
+                  </span>
+                </dd>
+              </div>
+            )}
           </div>
           {run.endedAtMillis !== null && run.endedAtMillis !== undefined && (
             <div>
               <dt>Completed at</dt>
               <dd>{new Date(run.endedAtMillis).toLocaleString()}</dd>
-            </div>
-          )}
-          {run.savedNetworks !== null && (
-            <div>
-              <dt>Saved networks</dt>
-              <dd>{run.savedNetworks}</dd>
             </div>
           )}
           {run.runType === "BATCH_TRAINING" &&
@@ -182,9 +171,7 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                   <div key={key} className="metadata-chip">
                     <dt>{key}</dt>
                     <dd>
-                      {run.runType === "DOWNLOAD" && key === "seasonType"
-                        ? seasonTypeLabel(value)
-                        : formatMetadataValue(value)}
+                      {formatMetadataValue(value)}
                     </dd>
                   </div>
                 ))}

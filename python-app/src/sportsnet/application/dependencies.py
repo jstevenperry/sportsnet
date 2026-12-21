@@ -69,3 +69,4 @@ class ApplicationDependencies:
     available_training_years: Callable[[str], tuple[int, ...]] | None = None
     status: StatusService | None = None
     downloads: DownloadService | None = None
+    predictions: Callable[[str, int], Mapping[str, object]] | None = None

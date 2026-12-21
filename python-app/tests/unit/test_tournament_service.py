@@ -46,6 +46,8 @@ class _Models:
 
     def load(self, model_id: str, sport: str, schema: SportSchema):
         self.calls += 1
+        if model_id == "broken":
+            raise RepositoryError("invalid artifact")
         return SimpleNamespace(
             report={"networkId": model_id},
             manifest=self.read_manifest(model_id, sport),
@@ -59,7 +61,18 @@ class _Backend:
         return np.asarray([[1, 0, 0], [0, 0, 1]], dtype=float)
 
 
-def _service(tmp_path: Path, *, status: StatusService | None = None):
+def _synthetic_worker_dependencies():
+    """Module-level so spawned worker processes can import it."""
+    return _Models(), _Backend()
+
+
+def _service(
+    tmp_path: Path,
+    *,
+    status: StatusService | None = None,
+    max_workers: int = 1,
+    worker_factory=None,
+):
     schema = SportSchema(
         sport_id="synthetic",
         display_name="Synthetic",
@@ -79,8 +92,54 @@ def _service(tmp_path: Path, *, status: StatusService | None = None):
         available_tournament_years=lambda sport: (2024,),
         distance_factor=0,
         status=status,
+        max_workers=max_workers,
+        worker_factory=worker_factory,
     )
     return service, data, models
+
+
+def test_process_pool_matches_sequential_results_and_logs_skips(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    networks = {"networkIds": ["model-a", "broken", "model-b"], "tournamentYear": 2024}
+    sequential, _, _ = _service(tmp_path)
+    pooled, _, _ = _service(
+        tmp_path,
+        max_workers=2,
+        worker_factory=_synthetic_worker_dependencies,
+    )
+    expected = sequential.run_counted("synthetic", networks)
+    with caplog.at_level("WARNING", logger="sportsnet.application.tournament"):
+        assert pooled.run_counted("synthetic", networks) == expected
+    assert expected[1] == 2
+    assert "Simulation skipping network broken: invalid artifact" in [
+        record.getMessage() for record in caplog.records
+    ]
+
+
+def test_process_pool_requires_worker_factory(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="worker factory"):
+        _service(tmp_path, max_workers=2)
+
+
+def test_process_pool_cancellation_reports_cancelled(tmp_path: Path) -> None:
+    status = _CancelAfterFirstScore()
+    service, _, _ = _service(
+        tmp_path,
+        status=status,
+        max_workers=2,
+        worker_factory=_synthetic_worker_dependencies,
+    )
+    status.service = service
+
+    with pytest.raises(SimulationCancelled):
+        service.run(
+            "synthetic",
+            {"networkIds": ["model-a", "model-b"], "tournamentYear": 2024},
+        )
+
+    assert ("activity", "scoring", Progress(2, 2)) not in status.calls
+    assert status.calls[-1] == ("end", Outcome.CANCELLED)
 
 
 def test_tournament_deduplicates_models_and_renders_stable_csv(tmp_path: Path) -> None:

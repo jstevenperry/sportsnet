@@ -126,13 +126,13 @@ def test_completed_job_registers_download_run_and_ends_completed(
         return httpx.Response(200, json=_games_body(2008, 1, "BUF"))
 
     service = _make_service(tmp_path, handler, clock, status)
-    job = service.start_seasons("NFL", [2008], 2)
+    job = service.start_seasons("NFL", [2008])
     _wait_until_idle(service, job.job_id)
 
     run = _run_snapshot(status, job.job_id)
     assert run["runType"] == RunType.DOWNLOAD.value
     assert run["sport"] == "NFL"
-    assert run["requestBody"] == {"seasons": [2008], "seasonType": 2}
+    assert run["requestBody"] == {"seasons": [2008]}
     assert run["state"] == "IDLE"
     assert run["outcome"] == Outcome.COMPLETED.value
     assert str(run["result"]).startswith("Finished.")
@@ -146,7 +146,7 @@ def test_stopped_job_ends_failed(tmp_path: Path) -> None:
         return httpx.Response(401, json={"error": "unauthorized"})
 
     service = _make_service(tmp_path, handler, clock, status)
-    job = service.start_seasons("NFL", [2008], 2)
+    job = service.start_seasons("NFL", [2008])
     _wait_until_idle(service, job.job_id)
 
     run = _run_snapshot(status, job.job_id)
@@ -173,7 +173,7 @@ def test_cancel_stops_job_before_next_request(tmp_path: Path) -> None:
         return httpx.Response(200, json=_games_body(2008, 1, "BUF"))
 
     service = _make_service(tmp_path, handler, clock, status)
-    job = service.start_seasons("NFL", [2008], 2)
+    job = service.start_seasons("NFL", [2008])
     holder["jobId"] = job.job_id
     job_ready.set()
     _wait_until_idle(service, job.job_id)
@@ -193,7 +193,7 @@ def test_cancel_returns_false_when_job_is_not_active(tmp_path: Path) -> None:
         return httpx.Response(200, json={"data": [_team(1, "BUF")]})
 
     service = _make_service(tmp_path, handler, clock, status)
-    job = service.start_seasons("NFL", [2008], 2)
+    job = service.start_seasons("NFL", [2008])
     _wait_until_idle(service, job.job_id)
 
     assert service.cancel(job.job_id) is False

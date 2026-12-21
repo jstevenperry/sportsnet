@@ -10,9 +10,7 @@ import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
 import {
   ALL_SEASONS,
-  defaultSeasonTypeFor,
   downloadYearOptions,
-  seasonTypesFor,
   startDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
@@ -51,7 +49,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [result, setResult] = useState<RunResult | null>(null);
   const [pending, setPending] = useState(false);
   const [downloadYears, setDownloadYears] = useState<string[]>([]);
-  const [downloadSeasonType, setDownloadSeasonType] = useState(defaultSeasonTypeFor(sports[0] ?? ""));
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
@@ -158,7 +155,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       port,
       sport,
       downloadYears,
-      downloadSeasonType,
       fetchImpl,
     );
     setPending(false);
@@ -186,12 +182,11 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       <form onSubmit={onSubmit}>
         <div className="controls">
         <label>
-          Sport{" "}
+          <span className="pill-label">Sport</span>{" "}
           <select
             value={sport}
             onChange={(e) => {
               setSport(e.target.value);
-              setDownloadSeasonType(defaultSeasonTypeFor(e.target.value));
             }}
           >
 
@@ -203,7 +198,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           </select>
         </label>
         <label>
-          Run type{" "}
+          <span className="pill-label">Run type</span>{" "}
           <select
             value={runType}
             onChange={(e) => setRunType(e.target.value as RunType)}
@@ -219,26 +214,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
 
         {!isDownload && current && "error" in current && <p role="alert">{current.error}</p>}
         {!isDownload && !current && <p>Loading fields…</p>}
-
-        {isDownload && (
-          <fieldset>
-            <legend>Season type (required)</legend>
-            <div className="year-options">
-              {seasonTypesFor(sport).map((type) => (
-                <label key={type.value}>
-                  <input
-                    type="radio"
-                    name="season-type"
-                    value={type.value}
-                    checked={downloadSeasonType === type.value}
-                    onChange={() => setDownloadSeasonType(type.value)}
-                  />
-                  {type.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
 
         {isDownload && (
           <fieldset>

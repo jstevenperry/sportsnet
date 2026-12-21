@@ -71,6 +71,18 @@ def test_preflight_from_allowed_origin_returns_cors_headers(tmp_path: Path) -> N
     assert "content-type" in allowed_headers
 
 
+def test_actual_response_from_allowed_origin_exposes_networks_used_header(
+    tmp_path: Path,
+) -> None:
+    response = _client(tmp_path).get("/", headers={"Origin": ALLOWED})
+
+    exposed = {
+        item.strip().lower()
+        for item in response.headers["access-control-expose-headers"].split(",")
+    }
+    assert "x-networks-used" in exposed
+
+
 def test_preflight_from_unlisted_origin_has_no_allow_origin_header(
     tmp_path: Path,
 ) -> None:

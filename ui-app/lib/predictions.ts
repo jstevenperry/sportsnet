@@ -1,0 +1,243 @@
+import type { RankingRow } from "@/lib/ranking-table";
+
+export const TIE = "TIE";
+
+export interface ScheduleGame {
+  id: number;
+  date: string;
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  invalid?: boolean;
+}
+
+export interface PredictionSchedule {
+  tournamentYear: number;
+  today: string;
+  lookbackDays: number;
+  windowStart: string;
+  dataDate: string | null;
+  bdlDataDate: string | null;
+  recent: ScheduleGame[];
+  upcoming: ScheduleGame[];
+}
+
+// Formats an ISO date (YYYY-MM-DD) as MM/DD/YYYY. Returns "unknown" when missing.
+export function formatDataDate(isoDate: string | null): string {
+  if (!isoDate) return "unknown";
+  const [year, month, day] = isoDate.split("-");
+  return `${month}/${day}/${year}`;
+}
+
+export interface Prediction {
+  homeScore: string | null;
+  awayScore: string | null;
+  // A team name, TIE, or null when a team is missing from the ranking.
+  winner: string | null;
+}
+
+export interface RecentResult {
+  label: "Correct" | "Incorrect" | "Invalid" | "No prediction";
+  prediction: Prediction;
+  actual: string | null;
+}
+
+export function scoreByTeam(rows: RankingRow[]): Map<string, string> {
+  return new Map(rows.map((row) => [row.team, row.score]));
+}
+
+// Tournament scores have four decimal places; equal values at that precision are a tie.
+function scoreKey(score: string): number {
+  return Math.round(Number(score) * 10000);
+}
+
+export function predict(game: ScheduleGame, scores: ReadonlyMap<string, string>): Prediction {
+  const homeScore = scores.get(game.homeTeam) ?? null;
+  const awayScore = scores.get(game.awayTeam) ?? null;
+  if (homeScore === null || awayScore === null) {
+    return { homeScore, awayScore, winner: null };
+  }
+  const home = scoreKey(homeScore);
+  const away = scoreKey(awayScore);
+  let winner: string;
+  if (home === away) winner = TIE;
+  else winner = home > away ? game.homeTeam : game.awayTeam;
+  return { homeScore, awayScore, winner };
+}
+
+export function actualWinner(game: ScheduleGame): string | null {
+  if (game.homeScore === null || game.awayScore === null) return null;
+  if (game.homeScore === game.awayScore) return TIE;
+  return game.homeScore > game.awayScore ? game.homeTeam : game.awayTeam;
+}
+
+export function recentResult(game: ScheduleGame, scores: ReadonlyMap<string, string>): RecentResult {
+  const prediction = predict(game, scores);
+  const actual = actualWinner(game);
+  if (game.invalid) return { label: "Invalid", prediction, actual };
+  if (prediction.winner === null) return { label: "No prediction", prediction, actual };
+  return {
+    label: prediction.winner === actual ? "Correct" : "Incorrect",
+    prediction,
+    actual,
+  };
+}
+
+export function winnerLabel(winner: string | null): string {
+  if (winner === null) return "No prediction";
+  return winner === TIE ? "Tie" : winner;
+}
+
+export type PickTone = "correct" | "incorrect" | "visitor" | "none";
+
+// Colors a past prediction by whether it matched the final result. Invalid games keep their color.
+export function recentPickTone(game: ScheduleGame, scores: ReadonlyMap<string, string>): PickTone {
+  const { winner } = predict(game, scores);
+  const actual = actualWinner(game);
+  if (winner === null || actual === null) return "none";
+  return winner === actual ? "correct" : "incorrect";
+}
+
+// Marks upcoming predictions that favor the visiting team. Home-team and predicted-tie picks are not marked.
+export function upcomingPickTone(game: ScheduleGame, scores: ReadonlyMap<string, string>): PickTone {
+  const { winner } = predict(game, scores);
+  if (winner === game.awayTeam) return "visitor";
+  return "none";
+}
+
+export const CURB_STOMP_FACTORS = [10, 100, 1000, 10000] as const;
+
+// Flags a predicted matchup where the higher network score is more than `factor` times the lower one.
+export function isCurbStomp(prediction: Prediction, factor: number): boolean {
+  if (prediction.homeScore === null || prediction.awayScore === null) return false;
+  const home = Number(prediction.homeScore);
+  const away = Number(prediction.awayScore);
+  if (home <= 0 || away <= 0) return false;
+  return Math.max(home, away) / Math.min(home, away) > factor;
+}
+
+export const NAIL_BITER_PERCENTS = [10, 20, 30, 50, 100] as const;
+
+// Flags a predicted matchup where the higher network score is less than `percent` above the lower one. Ties are flagged.
+export function isNailBiter(prediction: Prediction, percent: number): boolean {
+  if (prediction.homeScore === null || prediction.awayScore === null) return false;
+  const home = Number(prediction.homeScore);
+  const away = Number(prediction.awayScore);
+  if (home <= 0 || away <= 0) return false;
+  return Math.max(home, away) / Math.min(home, away) < 1 + percent / 100;
+}
+
+export interface ResultsReport {
+  sport: string;
+  schedule: PredictionSchedule;
+  scores: ReadonlyMap<string, string>;
+  generatedAt?: Date;
+}
+
+// Builds the downloadable file name with a local timestamp so repeat downloads do not overwrite.
+export function predictionsFileName(sport: string, tournamentYear: unknown, now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const timestamp =
+    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+    `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `${sport.toLowerCase()}-predictions-${String(tournamentYear)}-${timestamp}.html`;
+}
+
+// Builds post content as WordPress block markup for the block editor.
+export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Date() }: ResultsReport): string {
+  const recent = schedule.recent.map((game) => ({ game, result: recentResult(game, scores) }));
+  const valid = recent.filter(({ result }) => result.label === "Correct" || result.label === "Incorrect");
+  const correct = valid.filter(({ result }) => result.label === "Correct").length;
+  const generated = generatedAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  const blocks = [
+    block("heading", ' {"level":2}', `<h2 class="wp-block-heading">${escapeHtml(sport)} Predictions: ${schedule.tournamentYear} Season</h2>`),
+    block(
+      "paragraph",
+      "",
+      `<p>Lookback window: ${schedule.windowStart} to ${schedule.today}. CSV data date: ${formatDataDate(schedule.dataDate)}. BDL data date: ${formatDataDate(schedule.bdlDataDate)}.</p>`,
+    ),
+    block("paragraph", "", `<p>Generated: ${escapeHtml(generated)}</p>`),
+    block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Recent Results</h3>'),
+    block(
+      "paragraph",
+      "",
+      `<p>Correct predictions: ${correct} of ${valid.length} valid games.</p>`,
+    ),
+    table(
+      ["Date", "Matchup", "Final Score"],
+      recent.map(({ game }) => {
+        const pickTone = recentPickTone(game, scores);
+        const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
+        const prediction = predict(game, scores);
+        return [
+          { text: game.date, style: rowStyle },
+          { text: scoredMatchup(game, prediction), style: rowStyle },
+          { text: `${game.awayScore} - ${game.homeScore}`, style: TONE_STYLES[pickTone] },
+        ];
+      }),
+    ),
+    block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Upcoming Predictions</h3>'),
+    table(
+      ["Date", "Matchup", "Predicted Winner"],
+      schedule.upcoming.map((game) => {
+        const prediction = predict(game, scores);
+        return [
+          game.date,
+          scoredMatchup(game, prediction),
+          { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)] },
+        ];
+      }),
+    ),
+  ];
+  return `${blocks.join("\n\n")}\n`;
+}
+
+// Inline equivalents of the .pick-* classes in app/globals.css, because WordPress does not load that stylesheet.
+const TONE_STYLES: Record<PickTone, string> = {
+  correct: "background-color:#bbf7d0;color:#14532d",
+  incorrect: "background-color:#fecaca;color:#7f1d1d",
+  visitor: "background-color:#bfdbfe;color:#1e3a8a",
+  none: "",
+};
+
+const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
+
+
+
+// Shows the teams with each team's network score in parentheses, for example "Away (101) at Home (98)".
+export function scoredMatchup(game: ScheduleGame, prediction: Prediction): string {
+  return `${game.awayTeam} (${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${prediction.homeScore ?? "-"})`;
+}
+
+function block(name: string, attributes: string, inner: string): string {
+  return `<!-- wp:${name}${attributes} -->\n${inner}\n<!-- /wp:${name} -->`;
+}
+
+type Cell = string | { text: string; style: string };
+
+function cellHtml(tag: "th" | "td", cell: Cell): string {
+  const text = typeof cell === "string" ? cell : cell.text;
+  const toneStyle = typeof cell === "string" || cell.style === "" ? "" : `${cell.style};`;
+  const style = tag === "th" ? "text-align:left" : `${toneStyle}${CELL_STYLE}`;
+  return `<${tag} style="${style}">${escapeHtml(text)}</${tag}>`;
+}
+
+function table(headers: string[], rows: Cell[][]): string {
+  const head = `<tr>${headers.map((cell) => cellHtml("th", cell)).join("")}</tr>`;
+  const body = rows.map((row) => `<tr>${row.map((cell) => cellHtml("td", cell)).join("")}</tr>`).join("");
+  return block(
+    "table",
+    "",
+    `<figure class="wp-block-table"><table style="border-collapse:collapse"><thead>${head}</thead><tbody>${body}</tbody></table></figure>`,
+  );
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}

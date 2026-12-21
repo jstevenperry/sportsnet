@@ -22,21 +22,17 @@ from sportsnet.sports.registry import SportRegistry
 
 class StubDownloads:
     def __init__(self) -> None:
-        self.job = DownloadJob(
-            job_id="job-1", sport="NFL", seasons=[2008], season_type=2
-        )
+        self.job = DownloadJob(job_id="job-1", sport="NFL", seasons=[2008])
         self.active_job_id: str | None = None
-        self.started: list[tuple[str, list[int], int]] = []
+        self.started: list[tuple[str, list[int]]] = []
 
     def parse_seasons(self, raw: str) -> list[int]:
         return parse_seasons(raw, date(2025, 3, 1))
 
-    def start_seasons(
-        self, sport: str, seasons: list[int], season_type: int = 2
-    ) -> DownloadJob:
+    def start_seasons(self, sport: str, seasons: list[int]) -> DownloadJob:
         if self.active_job_id is not None:
             raise ActiveDownloadJobError(self.active_job_id)
-        self.started.append((sport, seasons, season_type))
+        self.started.append((sport, seasons))
         return self.job
 
     def get(self, job_id: str) -> DownloadJob:
@@ -66,7 +62,7 @@ def test_start_returns_202_with_job_body(tmp_path: Path) -> None:
 
     response = client.post(
         "/admin/downloads",
-        params={"sport": "nfl", "season": 2008, "season_type": 2},
+        params={"sport": "nfl", "season": 2008},
     )
 
     assert response.status_code == 202
@@ -75,7 +71,6 @@ def test_start_returns_202_with_job_body(tmp_path: Path) -> None:
         "state": "running",
         "sport": "NFL",
         "seasons": [2008],
-        "seasonType": 2,
         "filesWritten": 0,
         "failedRequests": 0,
         "failedTeams": [],
@@ -83,17 +78,7 @@ def test_start_returns_202_with_job_body(tmp_path: Path) -> None:
         "elapsedSeconds": 0.0,
         "progress": {"current": 0, "total": 0},
     }
-    assert downloads.started == [("nfl", [2008], 2)]
-
-
-def test_start_defaults_season_type_to_regular_season(tmp_path: Path) -> None:
-    downloads = StubDownloads()
-    client = _client(tmp_path, downloads)
-
-    response = client.post("/admin/downloads", params={"sport": "nfl", "season": 2008})
-
-    assert response.status_code == 202
-    assert downloads.started == [("nfl", [2008], 2)]
+    assert downloads.started == [("nfl", [2008])]
 
 
 def test_start_returns_409_with_active_job_id(tmp_path: Path) -> None:
@@ -121,7 +106,6 @@ def test_start_returns_409_with_active_job_id(tmp_path: Path) -> None:
         {"sport": "nfl", "season": "2008,2008"},
         {"sport": "nfl", "season": "ALL,2008"},
         {"sport": "nfl", "season": "abc"},
-        {"sport": "nfl", "season": 2008, "season_type": 0},
         {"season": 2008},
     ],
 )
@@ -130,9 +114,6 @@ def test_start_rejects_invalid_query(tmp_path: Path, params: dict) -> None:
     client = _client(tmp_path, downloads)
 
     response = client.post("/admin/downloads", params=params)
-
-    assert response.status_code in (400, 422)
-    assert downloads.started == []
 
     assert response.status_code in (400, 422)
     assert downloads.started == []

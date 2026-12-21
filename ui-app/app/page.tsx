@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
+import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessList } from "@/components/ProcessList";
 import { RunForm } from "@/components/RunForm";
 import { RunTable } from "@/components/RunTable";
@@ -13,6 +15,7 @@ export default function Home() {
   const [responders, setResponders] = useState<Responder[]>([]);
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
   const [shutdownMessage, setShutdownMessage] = useState<string | null>(null);
+  const [selectedSport, setSelectedSport] = useState<string | null>(null);
 
   useEffect(
     () =>
@@ -42,7 +45,24 @@ export default function Home() {
 
   return (
     <main>
-      <h1>SportsNet Control</h1>
+      <div className="brand-header">
+        <Image
+          src="/brain-sports-analytics-icon.png"
+          alt="Brain Sports Analytics icon"
+          width={256}
+          height={256}
+          className="brand-icon"
+          priority
+        />
+        <h1>SportsNet Control</h1>
+        <Image
+          src="/SportsNeurdBanner.png"
+          alt="SportsNeurd banner"
+          width={1103}
+          height={323}
+          className="brand-banner"
+        />
+      </div>
       <div className="panels">
         <aside>
           <h2>Processes</h2>
@@ -51,13 +71,37 @@ export default function Home() {
             selectedPort={selectedPort}
             onSelect={(port) => {
               setSelectedPort(port);
+              setSelectedSport(null);
               setShutdownMessage(null);
             }}
           />
+
+          <h2>Predictions</h2>
+          <ul>
+            {config.sports.map((sport) => (
+              <li key={sport}>
+                <button
+                  type="button"
+                  aria-pressed={selectedSport === sport}
+                  onClick={() => {
+                    setSelectedSport(sport);
+                    setSelectedPort(null);
+                    setShutdownMessage(null);
+                  }}
+                >
+                  {sport.toUpperCase()}
+                </button>
+              </li>
+            ))}
+          </ul>
         </aside>
 
         <div className="detail">
-          {!selected && <p>Select a process to see its status.</p>}
+          {selectedSport && (
+            <PredictionsView key={selectedSport} sport={selectedSport} />
+          )}
+
+          {!selectedSport && !selected && <p>Select a process to see its status.</p>}
 
           {selected?.kind === "unknown" && (
             <p>Port {selected.port} is not SportsNet.</p>

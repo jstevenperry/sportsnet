@@ -333,11 +333,11 @@ evaluation, tournaments, and persistence.
 
 ## Season data downloads
 
-`POST /admin/downloads?sport=nfl&season=2008,2009&season_type=2` starts a background job and
+`POST /admin/downloads?sport=nfl&season=2008,2009` starts a background job and
 returns `202` with a `jobId`. `season` accepts a comma-separated list of years (for example
 `2008,2009`) or the special value `ALL`, which covers 2000 through the current year inclusive.
-Mixing `ALL` with years is rejected with `400`. `season_type` is optional
-(1 preseason, 2 regular season, 3 postseason; default 2). Poll
+Mixing `ALL` with years is rejected with `400`. The request does not send a season type to
+the BALLDONTLIE API. Poll
 `GET /admin/downloads/{jobId}` for `state`, `seasons`, `filesWritten`,
 `failedRequests`, `failedTeams` (each entry has `season`, `teamId`, `abbreviation`, and `error` for a games file that still needs a manual download), `lastError`, and `elapsedSeconds` (live while running, fixed once finished). Only one job runs at a time; a second request
 returns `409` with `details.activeJobId`.

@@ -255,6 +255,16 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
+  it("has no season type checkboxes for downloads", () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    fireEvent.change(screen.getByLabelText("Run type"), {
+      target: { value: "DOWNLOAD" },
+    });
+
+    expect(screen.queryByRole("group", { name: /Season type/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Regular season (2)" })).toBeNull();
+  });
+
   it("has no per-field use checkboxes", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     await screen.findByText("maxNumberOfTrainingEpochs");
@@ -439,14 +449,14 @@ describe("RunTable download runs", () => {
     expect(screen.getByText("Downloaded 32 teams for 2008")).toBeTruthy();
   });
 
-  it("shows the season type name in the download request metadata", () => {
+  it("shows the request metadata values without season type labels", () => {
     render(
       <RunTable
         runs={[
           download({
             state: "IDLE",
             outcome: "COMPLETED",
-            requestBody: { seasons: [2008], seasonType: 2 },
+            requestBody: { seasons: [2008] },
           }),
         ]}
         baseUrl="http://localhost"
@@ -454,7 +464,7 @@ describe("RunTable download runs", () => {
       />,
     );
 
-    expect(screen.getByText("Regular season (2)")).toBeTruthy();
+    expect(screen.getByText("[2008]")).toBeTruthy();
   });
 
   it("counts the download ETA down each second and resets when progress changes", () => {
@@ -544,6 +554,27 @@ describe("RunTable saved networks and run again", () => {
 
     expect(screen.getByText("Saved networks")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("groups RUN TYPE, STATE, SPORT, and ACTIVITY on one line, and ELAPSED TIME, SAVED NETWORKS, and OUTCOME on another", () => {
+    render(<RunTable runs={[batch()]} />);
+
+    const first = screen.getByText("Run type").closest(".run-group");
+    expect(first).not.toBeNull();
+    expect(first?.textContent).toContain("State");
+    expect(first?.textContent).toContain("Sport");
+    expect(first?.textContent).toContain("Activity");
+    const second = screen.getByText("Elapsed time").closest(".run-group");
+    expect(second).not.toBe(first);
+    const text = second?.textContent ?? "";
+    expect(text.indexOf("Elapsed time")).toBeLessThan(text.indexOf("Saved networks"));
+    expect(text.indexOf("Saved networks")).toBeLessThan(text.indexOf("Outcome"));
+  });
+
+  it("hides the OUTCOME field until an outcome is known", () => {
+    render(<RunTable runs={[run({ state: "RUNNING", outcome: null })]} />);
+
+    expect(screen.queryByText("Outcome")).toBeNull();
   });
 
   it("shows request metadata and data locations for a simulation run", () => {

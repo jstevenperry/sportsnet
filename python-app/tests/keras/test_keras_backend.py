@@ -60,6 +60,41 @@ def test_keras_one_epoch_predictions_and_fresh_instance_roundtrip(
     )
 
 
+def test_predict_scores_runs_in_large_chunks() -> None:
+    backend = KerasBackend(deterministic=True)
+    handle = backend.build(_spec())
+    calls: list[int] = []
+
+    class CountingModel:
+        def __init__(self, model: object) -> None:
+            self.model = model
+
+        def __call__(self, values: np.ndarray, training: bool = False) -> object:
+            calls.append(len(values))
+            return self.model(values, training=training)
+
+    counted = replace(handle, model=CountingModel(handle.model))
+    features = np.random.default_rng(3).uniform(0.0, 1.0, (70_000, 2))
+    predictions = backend.predict_scores(counted, features)
+    assert predictions.shape == (70_000, 3)
+    assert calls == [32_000, 32_000, 6_000]
+
+
+def test_predict_scores_result_per_game_is_independent_of_chunk() -> None:
+    backend = KerasBackend(deterministic=True)
+    handle = backend.build(_spec())
+    features = np.random.default_rng(5).uniform(0.0, 1.0, (70_000, 2))
+    full = backend.predict_scores(handle, features)
+
+    boundary_rows = np.array([0, 31_999, 32_000, 63_999, 64_000, 69_999])
+    subset = backend.predict_scores(handle, features[boundary_rows])
+    np.testing.assert_allclose(subset, full[boundary_rows], rtol=1e-6, atol=1e-6)
+
+    order = np.random.default_rng(9).permutation(len(features))
+    shuffled = backend.predict_scores(handle, features[order])
+    np.testing.assert_allclose(shuffled, full[order], rtol=1e-6, atol=1e-6)
+
+
 def test_keras_backend_rejects_incompatible_classification_options() -> None:
     backend = KerasBackend()
     invalid = replace(_spec(), output_activation="RELU")
