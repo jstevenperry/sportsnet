@@ -10,6 +10,33 @@ export interface ScheduleGame {
   homeScore: number | null;
   awayScore: number | null;
   invalid?: boolean;
+  // DraftKings American moneyline prices from the latest odds snapshot. Absent or null when unavailable.
+  h2h?: H2hPrices | null;
+}
+
+export interface H2hPrices {
+  home: number;
+  away: number;
+}
+
+// Formats a DraftKings price as American odds, or "--" when unavailable.
+function formatPrice(price: number | undefined): string {
+  if (price === undefined) return "--";
+  return price > 0 ? `+${price}` : `${price}`;
+}
+
+// True when the predicted winner's h2h price is positive (an underdog), so the pick is a potential upset.
+export function isPotentialUpset(game: ScheduleGame, prediction: Prediction): boolean {
+  if (prediction.winner === game.awayTeam) return (game.h2h?.away ?? 0) > 0;
+  if (prediction.winner === game.homeTeam) return (game.h2h?.home ?? 0) > 0;
+  return false;
+}
+
+// Matchup text with each team's h2h price and network score in parentheses, as (h2h,score).
+export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
+  const away = formatPrice(game.h2h?.away);
+  const home = formatPrice(game.h2h?.home);
+  return `${game.awayTeam} (${away},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${prediction.homeScore ?? "-"})`;
 }
 
 export interface PredictionSchedule {
@@ -104,28 +131,6 @@ export function upcomingPickTone(game: ScheduleGame, scores: ReadonlyMap<string,
   const { winner } = predict(game, scores);
   if (winner === game.awayTeam) return "visitor";
   return "none";
-}
-
-export const CURB_STOMP_FACTORS = [10, 100, 1000, 10000] as const;
-
-// Flags a predicted matchup where the higher network score is more than `factor` times the lower one.
-export function isCurbStomp(prediction: Prediction, factor: number): boolean {
-  if (prediction.homeScore === null || prediction.awayScore === null) return false;
-  const home = Number(prediction.homeScore);
-  const away = Number(prediction.awayScore);
-  if (home <= 0 || away <= 0) return false;
-  return Math.max(home, away) / Math.min(home, away) > factor;
-}
-
-export const NAIL_BITER_PERCENTS = [10, 20, 30, 50, 100] as const;
-
-// Flags a predicted matchup where the higher network score is less than `percent` above the lower one. Ties are flagged.
-export function isNailBiter(prediction: Prediction, percent: number): boolean {
-  if (prediction.homeScore === null || prediction.awayScore === null) return false;
-  const home = Number(prediction.homeScore);
-  const away = Number(prediction.awayScore);
-  if (home <= 0 || away <= 0) return false;
-  return Math.max(home, away) / Math.min(home, away) < 1 + percent / 100;
 }
 
 export interface ResultsReport {

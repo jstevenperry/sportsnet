@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   actualWinner,
   buildResultsHtml,
-  isCurbStomp,
-  isNailBiter,
+  isPotentialUpset,
+  matchupWithH2h,
   predict,
   predictionsFileName,
   recentPickTone,
   recentResult,
+  TIE,
   upcomingPickTone,
   type PredictionSchedule,
   type ScheduleGame,
@@ -31,6 +32,47 @@ function game(overrides: Partial<ScheduleGame> = {}): ScheduleGame {
     ...overrides,
   };
 }
+
+describe("matchupWithH2h", () => {
+  it("puts each team's h2h price next to its name in matchup order", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    const p = predict(g, scores);
+
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,${p.awayScore}) at Boston Celtics (-150,${p.homeScore})`);
+  });
+
+  it("shows N/A next to both teams when no h2h prices are available", () => {
+    const g = game({ h2h: null });
+    const p = predict(g, scores);
+
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,${p.awayScore}) at Boston Celtics (--,${p.homeScore})`);
+  });
+});
+
+describe("isPotentialUpset", () => {
+  const prediction = (winner: string | null) => ({ homeScore: "1", awayScore: "2", winner });
+
+  it("flags the row when the predicted away winner is a positive-priced underdog", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    expect(isPotentialUpset(g, prediction("Miami Heat"))).toBe(true);
+  });
+
+  it("flags the row when the predicted home winner is a positive-priced underdog", () => {
+    const g = game({ h2h: { home: 120, away: -140 } });
+    expect(isPotentialUpset(g, prediction("Boston Celtics"))).toBe(true);
+  });
+
+  it("does not flag a predicted favorite (negative price)", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    expect(isPotentialUpset(g, prediction("Boston Celtics"))).toBe(false);
+  });
+
+  it("does not flag when there are no prices, no winner, or a tie", () => {
+    expect(isPotentialUpset(game({ h2h: null }), prediction("Miami Heat"))).toBe(false);
+    expect(isPotentialUpset(game({ h2h: { home: -150, away: 130 } }), prediction(null))).toBe(false);
+    expect(isPotentialUpset(game({ h2h: { home: -150, away: 130 } }), prediction(TIE))).toBe(false);
+  });
+});
 
 describe("predict", () => {
   it("picks the team with the higher tournament score", () => {
@@ -244,49 +286,9 @@ describe("buildResultsHtml", () => {
   });
 });
 
-describe("isNailBiter", () => {
-  const prediction = (homeScore: string | null, awayScore: string | null) => ({ homeScore, awayScore, winner: null });
-
-  it("flags a predicted winner less than the chosen percent above the loser, whichever side wins", () => {
-    expect(isNailBiter(prediction("105", "100"), 10)).toBe(true);
-    expect(isNailBiter(prediction("100", "109.9"), 10)).toBe(true);
-    expect(isNailBiter(prediction("140", "100"), 50)).toBe(true);
-  });
-
-  it("does not flag a winner at or beyond the chosen percent above the loser", () => {
-    expect(isNailBiter(prediction("110", "100"), 10)).toBe(false);
-    expect(isNailBiter(prediction("100", "150"), 10)).toBe(false);
-    expect(isNailBiter(prediction("160", "100"), 50)).toBe(false);
-  });
-
-  it("does not flag a missing or non-positive network score", () => {
-    expect(isNailBiter(prediction(null, "5"), 100)).toBe(false);
-    expect(isNailBiter(prediction("100", "0"), 100)).toBe(false);
-  });
-});
-
 describe("predictionsFileName", () => {
   it("includes the sport, season, and local date and time", () => {
     const now = new Date(2026, 11, 20, 12, 42, 5);
     expect(predictionsFileName("NBA", 2026, now)).toBe("nba-predictions-2026-20261220-124205.html");
-  });
-});
-
-describe("isCurbStomp", () => {
-  const prediction = (homeScore: string | null, awayScore: string | null) => ({ homeScore, awayScore, winner: null });
-
-  it("flags a predicted score gap greater than the chosen factor", () => {
-    expect(isCurbStomp(prediction("100", "9.9"), 10)).toBe(true);
-    expect(isCurbStomp(prediction("1000", "9"), 100)).toBe(true);
-  });
-
-  it("does not flag a gap of exactly the chosen factor", () => {
-    expect(isCurbStomp(prediction("100", "10"), 10)).toBe(false);
-    expect(isCurbStomp(prediction("1000", "10"), 100)).toBe(false);
-  });
-
-  it("does not flag a missing or non-positive network score", () => {
-    expect(isCurbStomp(prediction(null, "5"), 10)).toBe(false);
-    expect(isCurbStomp(prediction("100", "0"), 10)).toBe(false);
   });
 });

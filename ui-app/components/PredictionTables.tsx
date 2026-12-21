@@ -1,14 +1,10 @@
-import { useState } from "react";
 import { formatDuration } from "@/lib/format-duration";
 import {
-  CURB_STOMP_FACTORS,
   formatDataDate,
-  isCurbStomp,
-  isNailBiter,
-  NAIL_BITER_PERCENTS,
+  isPotentialUpset,
+  matchupWithH2h,
   predict,
   recentPickTone,
-  scoredMatchup,
   upcomingPickTone,
   winnerLabel,
   type PredictionSchedule,
@@ -23,8 +19,6 @@ interface PredictionTablesProps {
 
 // Shows recent results with the whole row colored by whether the SportsNet prediction was correct.
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
-  const [curbStompFactor, setCurbStompFactor] = useState<number>(100);
-  const [nailBiterPercent, setNailBiterPercent] = useState<number>(50);
   return (
     <>
       <p className="predictions-meta">
@@ -61,7 +55,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Matchup</th>
+                <th>Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span></th>
                 <th>Final Score</th>
               </tr>
             </thead>
@@ -73,7 +67,7 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 return (
                   <tr key={game.id}>
                     <td className={rowClass}>{game.date}</td>
-                    <td className={rowClass}>{scoredMatchup(game, prediction)}</td>
+                    <td className={rowClass}>{matchupWithH2h(game, prediction)}</td>
                     <td className={`pick pick-${tone}`}>{`${game.awayScore} - ${game.homeScore}`}</td>
                   </tr>
                 );
@@ -87,46 +81,21 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
         <summary>
           <strong>Upcoming games</strong>
         </summary>
-        <table className="prediction-table">
+        <table className="prediction-table upcoming-table">
           <thead>
             <tr className="control-row">
               <th />
-              <th>
-                <span className="control-pills">
-                  <select
-                    className="pill-label curb-stomp curb-stomp-select"
-                    aria-label="Curb stomp factor"
-                    value={curbStompFactor}
-                    onChange={(event) => setCurbStompFactor(Number(event.target.value))}
-                  >
-                    {CURB_STOMP_FACTORS.map((factor) => (
-                      <option key={factor} value={factor}>
-                        CURB STOMP {factor}X
-                      </option>
-                    ))}
-                  </select>{" "}
-                  <select
-                    className="pill-label nail-biter nail-biter-select"
-                    aria-label="Nail biter threshold"
-                    value={nailBiterPercent}
-                    onChange={(event) => setNailBiterPercent(Number(event.target.value))}
-                  >
-                    {NAIL_BITER_PERCENTS.map((percent) => (
-                      <option key={percent} value={percent}>
-                        NAIL BITER {percent}%
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              </th>
+              <th />
+
               <th className="road-win-cell">
                 <span className="pill-label pick-visitor">ROAD WIN</span>
+                <span className="pill-label upset-pill">UPSET</span>
               </th>
             </tr>
             <tr>
               <th>Date</th>
               <th>
-                Matchup <span className="section-note">AWAY (NETWORK SCORE) AT HOME (NETWORK SCORE)</span>
+                Matchup <span className="section-note">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>
               </th>
               <th>Predicted Winner</th>
             </tr>
@@ -141,8 +110,8 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 const prediction = predict(game, scores);
                 return (
                   <tr key={game.id}>
-                    <td>{game.date}</td>
-                    <td className={isNailBiter(prediction, nailBiterPercent) ? "nail-biter" : isCurbStomp(prediction, curbStompFactor) ? "curb-stomp" : undefined}>{scoredMatchup(game, prediction)}</td>
+                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}>{game.date}</td>
+                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}>{matchupWithH2h(game, prediction)}</td>
                     <td className={`pick pick-${upcomingPickTone(game, scores)}`}>{winnerLabel(prediction.winner)}</td>
                   </tr>
                 );

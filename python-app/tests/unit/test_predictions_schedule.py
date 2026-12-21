@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.application.predictions import load_schedule
+from sportsnet.application.predictions import load_h2h, load_schedule
 from sportsnet.domain.errors import ValidationError
 
 
@@ -58,6 +58,109 @@ def _season_2026(data_root: Path) -> Path:
         {"BOS": shared, "MIA": shared[1:2] + shared[3:4]},
     )
     return directory
+
+
+def _odds_event(
+    commence: str, home: str, away: str, home_price: int, away_price: int
+) -> dict:
+    return {
+        "commence_time": commence,
+        "home_team": home,
+        "away_team": away,
+        "bookmakers": [
+            {
+                "key": "draftkings",
+                "markets": [
+                    {
+                        "key": "h2h",
+                        "outcomes": [
+                            {"name": away, "price": away_price},
+                            {"name": home, "price": home_price},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def _write_odds(data_root: Path, stamp: str, events: list[dict]) -> None:
+    directory = data_root / "odds"
+    directory.mkdir(exist_ok=True)
+    (directory / f"TheOddsAPI_{stamp}.json").write_text(
+        json.dumps(events), encoding="utf-8"
+    )
+
+
+def test_h2h_maps_prices_to_home_and_away_by_team_name(data_root: Path) -> None:
+    _write_odds(
+        data_root,
+        "20261025",
+        [
+            _odds_event(
+                "2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat", -124, 104
+            )
+        ],
+    )
+
+    h2h = load_h2h(data_root / "odds", lambda name: name)
+
+    assert h2h[(date(2026, 10, 25), "Boston Celtics", "Miami Heat")] == {
+        "home": -124,
+        "away": 104,
+    }
+
+
+def test_h2h_uses_the_eastern_game_date_for_utc_commence_times(data_root: Path) -> None:
+    _write_odds(
+        data_root,
+        "20261025",
+        [
+            _odds_event(
+                "2026-10-26T00:30:00Z", "Boston Celtics", "Miami Heat", -124, 104
+            )
+        ],
+    )
+
+    h2h = load_h2h(data_root / "odds", lambda name: name)
+
+    assert (date(2026, 10, 25), "Boston Celtics", "Miami Heat") in h2h
+    assert (date(2026, 10, 26), "Boston Celtics", "Miami Heat") not in h2h
+
+
+def test_newest_odds_snapshot_wins(data_root: Path) -> None:
+    event = ("2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat")
+    _write_odds(data_root, "20261024", [_odds_event(*event, -110, -110)])
+    _write_odds(data_root, "20261025", [_odds_event(*event, -150, 130)])
+
+    h2h = load_h2h(data_root / "odds", lambda name: name)
+
+    assert h2h[(date(2026, 10, 25), "Boston Celtics", "Miami Heat")] == {
+        "home": -150,
+        "away": 130,
+    }
+
+
+def test_missing_odds_folder_gives_no_prices(data_root: Path) -> None:
+    assert load_h2h(data_root / "odds", lambda name: name) == {}
+
+
+def test_schedule_rows_carry_h2h_or_none(data_root: Path) -> None:
+    _season_2026(data_root)
+    h2h = {
+        (date(2026, 10, 25), "Boston Celtics", "Miami Heat"): {
+            "home": -124,
+            "away": 104,
+        }
+    }
+
+    schedule = load_schedule(data_root, date(2026, 10, 28), 7, h2h=h2h)
+
+    recent = {game["id"]: game for game in schedule["recent"]}
+    upcoming = {game["id"]: game for game in schedule["upcoming"]}
+    assert recent[2]["h2h"] == {"home": -124, "away": 104}
+    assert recent[1]["h2h"] is None
+    assert upcoming[3]["h2h"] is None
 
 
 def test_selects_latest_season_that_has_started(data_root: Path) -> None:

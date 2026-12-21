@@ -743,6 +743,20 @@ button:disabled {
   font-size: 0.85rem;
 }
 
+.predictions .upcoming-table {
+  font-size: 0.7rem;
+}
+
+.predictions .upcoming-table td.upset-cell {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.predictions .upset-pill {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
 .predictions .prediction-table th,
 .predictions .prediction-table td {
   padding: 0.15rem 0.5rem;
@@ -789,40 +803,6 @@ button:disabled {
 .pick-visitor {
   background: #bfdbfe;
   color: #1e3a8a;
-}
-
-.curb-stomp {
-  background: #fed7aa;
-  color: #7c2d12;
-}
-
-.nail-biter {
-  background: #fca5a5;
-  color: #7f1d1d;
-}
-
-.curb-stomp-select,
-.nail-biter-select {
-  border: none;
-  font: inherit;
-  font-size: 0.6rem;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-}
-
-.control-pills {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 0.25rem;
-  width: 100%;
-}
-
-.control-pills select {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 100%;
 }
 
 .run progress {
