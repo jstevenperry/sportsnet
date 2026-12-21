@@ -6,6 +6,19 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from sportsnet.application.data_download import ActiveDownloadJobError, DownloadService
+from sportsnet.application.odds_download import OddsDownloadService
+
+
+def create_odds_router(odds: OddsDownloadService) -> APIRouter:
+    router = APIRouter(prefix="/admin", tags=["admin"])
+
+    @router.post("/odds/downloads", response_model=None)
+    def start_odds_download(
+        sport: Annotated[str, Query(pattern=r"^[A-Za-z]+$", max_length=16)],
+    ) -> dict[str, object]:
+        return odds.download(sport).to_dict()
+
+    return router
 
 
 def create_admin_router(downloads: DownloadService) -> APIRouter:

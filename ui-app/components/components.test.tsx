@@ -255,6 +255,39 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
+  it("labels the season download and offers an odds download with a sport selector only", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const runType = screen.getByLabelText("Run type");
+    expect(within(runType).getByRole("option", { name: "Download Season Data" })).toBeTruthy();
+
+    fireEvent.change(runType, { target: { value: "ODDS_DOWNLOAD" } });
+
+    expect(screen.queryByRole("group", { name: /Seasons/ })).toBeNull();
+    expect(screen.getByLabelText("Sport")).toBeTruthy();
+  });
+
+  it("starts an odds download for the selected sport", async () => {
+    const fetchImpl = fakeBackend(
+      () =>
+        new Response(
+          JSON.stringify({ jobId: "j", sport: "mlb", outcome: "COMPLETED", message: "Saved odds." }),
+          { status: 200 },
+        ),
+    );
+    renderForm(fetchImpl);
+    fireEvent.change(screen.getByLabelText("Run type"), {
+      target: { value: "ODDS_DOWNLOAD" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect(await screen.findByText("Saved odds.")).toBeTruthy();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8287/admin/odds/downloads?sport=mlb",
+      { method: "POST" },
+    );
+  });
+
   it("has no season type checkboxes for downloads", () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     fireEvent.change(screen.getByLabelText("Run type"), {

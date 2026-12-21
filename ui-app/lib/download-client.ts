@@ -73,6 +73,40 @@ export async function startDownload(
   return { ok: false, message };
 }
 
+export type OddsDownloadResult =
+  | { ok: true; outcome: string; message: string }
+  | { ok: false; message: string };
+
+export async function startOddsDownload(
+  baseUrl: string,
+  port: number,
+  sport: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<OddsDownloadResult> {
+  const params = new URLSearchParams({ sport });
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}:${port}/admin/odds/downloads?${params}`, {
+      method: "POST",
+    });
+  } catch {
+    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok && isRecord(body) && typeof body.message === "string") {
+    return {
+      ok: true,
+      outcome: typeof body.outcome === "string" ? body.outcome : "",
+      message: body.message,
+    };
+  }
+  const message =
+    isRecord(body) && typeof body.message === "string"
+      ? body.message
+      : `Odds download failed with status ${response.status}.`;
+  return { ok: false, message };
+}
+
 export async function fetchDownloadJob(
   baseUrl: string,
   port: number,

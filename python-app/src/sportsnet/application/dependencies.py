@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from sportsnet.application.data_download import DownloadService
+from sportsnet.application.odds_download import OddsDownloadService
 from sportsnet.application.training import (
     ModelRepository,
     TrainingRequest,
@@ -69,4 +70,5 @@ class ApplicationDependencies:
     available_training_years: Callable[[str], tuple[int, ...]] | None = None
     status: StatusService | None = None
     downloads: DownloadService | None = None
+    odds: OddsDownloadService | None = None
     predictions: Callable[[str, int], Mapping[str, object]] | None = None

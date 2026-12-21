@@ -47,6 +47,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
 | `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
 | `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
 | `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
+| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. Set it before each backend launch. |
 | `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
 | `SPORTSNET_SMOOTH_TRAINING_DATA`, `SPORTSNET_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
 | `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |

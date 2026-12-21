@@ -12,6 +12,7 @@ import {
   ALL_SEASONS,
   downloadYearOptions,
   startDownload,
+  startOddsDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
 
@@ -19,7 +20,8 @@ const RUN_TYPES: { value: RunType; label: string }[] = [
   { value: "SINGLE_TRAINING", label: "Single training" },
   { value: "BATCH_TRAINING", label: "Batch training" },
   { value: "SIMULATION", label: "Simulation" },
-  { value: "DOWNLOAD", label: "Download" },
+  { value: "DOWNLOAD", label: "Download Season Data" },
+  { value: "ODDS_DOWNLOAD", label: "Download Odds" },
 ];
 
 const YEAR_FIELDS = new Set(["years_to_train", "years_to_evaluate"]);
@@ -52,6 +54,8 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
+  const isOddsDownload = runType === "ODDS_DOWNLOAD";
+  const usesTrainingFields = !isDownload && !isOddsDownload;
 
   const key = `${port}/${sport}`;
 
@@ -120,6 +124,10 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       await submitDownload();
       return;
     }
+    if (isOddsDownload) {
+      await submitOddsDownload();
+      return;
+    }
     const values: Record<string, string> = {};
     for (const field of visible) values[field.name] = valueOf(field);
     const built = buildRequestBody(visible, values);
@@ -134,7 +142,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       baseUrl,
       port,
       sport,
-      runType: runType as Exclude<RunType, "DOWNLOAD">,
+      runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">,
       body: built.body,
       fetchImpl,
     });
@@ -163,6 +171,19 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     } else {
       setDownloadError(outcome.message);
       setDownloadMessage(null);
+    }
+  }
+
+  async function submitOddsDownload() {
+    setDownloadError(null);
+    setDownloadMessage(null);
+    setPending(true);
+    const outcome = await startOddsDownload(baseUrl, port, sport, fetchImpl);
+    setPending(false);
+    if (outcome.ok) {
+      setDownloadMessage(outcome.message);
+    } else {
+      setDownloadError(outcome.message);
     }
   }
 
@@ -212,8 +233,8 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
         </label>
         </div>
 
-        {!isDownload && current && "error" in current && <p role="alert">{current.error}</p>}
-        {!isDownload && !current && <p>Loading fields…</p>}
+        {usesTrainingFields && current && "error" in current && <p role="alert">{current.error}</p>}
+        {usesTrainingFields && !current && <p>Loading fields…</p>}
 
         {isDownload && (
           <fieldset>
@@ -243,7 +264,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           </fieldset>
         )}
 
-        {!isDownload && current && "fields" in current && (
+        {usesTrainingFields && current && "fields" in current && (
           <fieldset>
             {visible.map((field) => {
               if (YEAR_FIELDS.has(field.name)) {
@@ -313,15 +334,15 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           disabled={
             pending ||
             busy ||
-            (!isDownload && (!current || !("fields" in current)))
+            (usesTrainingFields && (!current || !("fields" in current)))
           }
         >
           Start run
         </button>
       </form>
 
-      {isDownload && downloadError && <p role="alert">{downloadError}</p>}
-      {isDownload && downloadMessage && <p>{downloadMessage}</p>}
+      {(isDownload || isOddsDownload) && downloadError && <p role="alert">{downloadError}</p>}
+      {(isDownload || isOddsDownload) && downloadMessage && <p>{downloadMessage}</p>}
 
       {errors.length > 0 && (
         <ul role="alert">

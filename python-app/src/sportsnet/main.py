@@ -20,7 +20,7 @@ from sportsnet.adapters.balldontlie import RequestThrottle, request_interval_fro
 from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.adapters.keras_backend import KerasBackend
 from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.api.admin import create_admin_router
+from sportsnet.api.admin import create_admin_router, create_odds_router
 from sportsnet.api.cfb import create_sport_router as create_cfb_router
 from sportsnet.api.common import install_error_handlers
 from sportsnet.api.mlb import create_sport_router as create_mlb_router
@@ -31,6 +31,7 @@ from sportsnet.application.batch import BatchService
 from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
+from sportsnet.application.odds_download import OddsDownloadService
 from sportsnet.application.predictions import predictions_source
 from sportsnet.application.simulation_workers import build_simulation_dependencies
 from sportsnet.application.tournament import TournamentService
@@ -144,6 +145,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     app.include_router(create_nba_router("nba", dependencies, settings))
     if dependencies.downloads is not None:
         app.include_router(create_admin_router(dependencies.downloads))
+    if dependencies.odds is not None:
+        app.include_router(create_odds_router(dependencies.odds))
 
     @app.get("/status")
     def status() -> dict[str, object]:
@@ -258,6 +261,11 @@ def create_application() -> FastAPI:
         predictions=predictions_source(
             provider.data_root,
             {"NBA": canonicalize_team},
+        ),
+        odds=OddsDownloadService(
+            resource_root=settings.resource_root,
+            api_key=os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"),
+            status=status,
         ),
     )
     return create_app(settings, dependencies)
