@@ -116,7 +116,13 @@ def test_unplayed_game_dated_before_today_is_upcoming(data_root: Path) -> None:
         {
             "BOS": [
                 _game(1, "2026-10-21", "New Jersey Nets", "Boston Celtics"),
-                _game(5, "2026-10-23", "Boston Celtics", "Chicago Bulls", status="scheduled"),
+                _game(
+                    5,
+                    "2026-10-23",
+                    "Boston Celtics",
+                    "Chicago Bulls",
+                    status="scheduled",
+                ),
             ]
         },
     )

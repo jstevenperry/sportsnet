@@ -650,7 +650,7 @@ def test_nba_repeated_next_cursor_fails_without_writing_file(tmp_path: Path) -> 
     assert not (tmp_path / "NBA" / "data" / "2008" / "games_ATL.json").exists()
 
 
-def test_nba_skips_postseason_flagged_game_in_regular_season(tmp_path: Path) -> None:
+def test_nba_keeps_postseason_flagged_game_in_regular_season(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
     home = nba_team(1, "CHA")
@@ -677,10 +677,10 @@ def test_nba_skips_postseason_flagged_game_in_regular_season(tmp_path: Path) -> 
     written = json.loads(
         (tmp_path / "NBA" / "data" / "2000" / "games_CHA.json").read_text()
     )
-    assert [game["id"] for game in written["data"]] == [901]
+    assert [game["id"] for game in written["data"]] == [900, 901]
 
 
-def test_nba_sends_season_type_name_and_keeps_matching_games(tmp_path: Path) -> None:
+def test_nba_sends_season_type_name_and_keeps_all_games(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
     home = nba_team(1, "CHA")
@@ -713,7 +713,7 @@ def test_nba_sends_season_type_name_and_keeps_matching_games(tmp_path: Path) -> 
     written = json.loads(
         (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
     )
-    assert [game["id"] for game in written["data"]] == [900]
+    assert [game["id"] for game in written["data"]] == [900, 901]
 
 
 def test_nba_multiple_season_types_merge_into_one_games_file(tmp_path: Path) -> None:
@@ -771,7 +771,38 @@ def test_nba_rejects_invalid_season_type_list(tmp_path: Path, season_type: str) 
         service.start("nba", 2008, season_type)
 
 
-def test_nba_playin_game_must_be_postseason(tmp_path: Path) -> None:
+def test_nba_keeps_game_returned_in_multiple_passes_once(tmp_path: Path) -> None:
+    clock = FakeClock()
+    recorder = Recorder()
+    home = nba_team(1, "CHA")
+    visitor = nba_team(101, "OPP")
+    body = {
+        "data": [
+            nba_game(
+                game_id=900, season=2008, postseason=True, home=home, visitor=visitor
+            ),
+        ],
+        "meta": {"next_cursor": None, "per_page": 100},
+    }
+    handler = router(
+        lambda: json_response({"data": [nba_team(1, "CHA")]}),
+        lambda request: json_response(body),
+        recorder,
+        clock,
+    )
+    service = make_service(tmp_path, handler, clock)
+
+    job = service.start("nba", 2008, "regular,playoffs")
+    snapshot = wait_for_job(service, job.job_id)
+
+    assert snapshot["state"] == "succeeded"
+    written = json.loads(
+        (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
+    )
+    assert [game["id"] for game in written["data"]] == [900]
+
+
+def test_nba_playin_pass_keeps_non_postseason_game(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
     home = nba_team(1, "CHA")
@@ -802,7 +833,7 @@ def test_nba_playin_game_must_be_postseason(tmp_path: Path) -> None:
     written = json.loads(
         (tmp_path / "NBA" / "data" / "2008" / "games_CHA.json").read_text()
     )
-    assert [game["id"] for game in written["data"]] == [951]
+    assert [game["id"] for game in written["data"]] == [950, 951]
 
 
 def test_nba_rejects_integer_season_type(tmp_path: Path) -> None:

@@ -57,7 +57,7 @@ class _SportRules:
     period_names: tuple[str, ...]
     active_team_ids: frozenset[int] | None = None
     page_size: int | None = None
-    skip_postseason_mismatch: bool = False
+    accept_any_postseason_flag: bool = False
 
 
 _NFL_RULES = _SportRules(
@@ -73,7 +73,7 @@ _NBA_RULES = _SportRules(
     period_names=("q1", "q2", "q3", "q4", "ot1", "ot2", "ot3"),
     active_team_ids=frozenset(range(1, 31)),
     page_size=100,
-    skip_postseason_mismatch=True,
+    accept_any_postseason_flag=True,
 )
 
 
@@ -130,30 +130,6 @@ def _expected_postseason(season_type: int | str) -> bool:
     if isinstance(season_type, str):
         return NBA_SEASON_TYPE_POSTSEASON[season_type]
     return season_type == SEASON_TYPE_POSTSEASON
-
-
-def _drop_postseason_mismatches(
-    body: dict[str, Any], expect_postseason: bool, rules: _SportRules
-) -> tuple[dict[str, Any], list[Any]]:
-    """Remove games whose postseason flag contradicts the requested season type.
-
-    Only games with a boolean flag are removed. Other malformed games are left
-    for validation to reject.
-    """
-    data = body.get("data")
-    if not rules.skip_postseason_mismatch or not isinstance(data, list):
-        return body, []
-    kept: list[Any] = []
-    dropped: list[Any] = []
-    for game in data:
-        flag = game.get("postseason") if isinstance(game, dict) else None
-        if isinstance(flag, bool) and flag != expect_postseason:
-            dropped.append(game.get("id"))
-        else:
-            kept.append(game)
-    if not dropped:
-        return body, []
-    return {**body, "data": kept}, dropped
 
 
 def _filter_active_teams(body: dict[str, Any], rules: _SportRules) -> dict[str, Any]:
@@ -811,22 +787,12 @@ def _check_games(
     season_type: int | str,
     rules: _SportRules,
 ) -> tuple[dict[str, Any], bytes | None]:
-    """Drop mismatched postseason games, validate, and keep raw bytes if unchanged."""
+    """Validate fetched games and keep their raw bytes."""
     payload, raw_content = fetched
     expect_postseason = _expected_postseason(season_type)
-    payload, dropped_game_ids = _drop_postseason_mismatches(
-        payload, expect_postseason, rules
-    )
-    if dropped_game_ids:
-        logger.warning(
-            "skipped postseason-flagged games season=%d abbreviation=%s game_ids=%s",
-            season,
-            abbreviation,
-            dropped_game_ids,
-        )
     _validate_games(payload, abbreviation, season, expect_postseason, rules)
     logger.info("validation passed check=games team=%s", abbreviation)
-    return payload, None if dropped_game_ids else raw_content
+    return payload, raw_content
 
 
 def _merge_game_payloads(
@@ -834,11 +800,20 @@ def _merge_game_payloads(
 ) -> tuple[dict[str, Any], bytes | None]:
     """Combine one team's games across season types.
 
-    Raw bytes are kept only when a single season type was fetched.
+    A game returned by more than one season type is kept once. Raw bytes are
+    kept only when a single season type was fetched.
     """
     if len(parts) == 1:
         return parts[0]
-    data = [game for payload, _ in parts for game in payload["data"]]
+    seen_ids: set[Any] = set()
+    data: list[Any] = []
+    for payload, _ in parts:
+        for game in payload["data"]:
+            game_id = game.get("id") if isinstance(game, dict) else None
+            if game_id is not None and game_id in seen_ids:
+                continue
+            seen_ids.add(game_id)
+            data.append(game)
     return {"data": data, "meta": parts[-1][0]["meta"]}, None
 
 
@@ -876,7 +851,7 @@ def _validate_games(
                 team, "season", f"expected {season}, found {season_value}"
             )
         postseason = _require(game, "postseason", bool, team=team)
-        if postseason != expect_postseason:
+        if not rules.accept_any_postseason_flag and postseason != expect_postseason:
             raise _ValidationFailure(
                 team,
                 "postseason",
