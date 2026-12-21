@@ -19,6 +19,7 @@ class AppSettings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000"]
     )
     resource_root: Path = Path("resources")
+    odds_schedule_sports: list[str] = Field(default_factory=lambda: ["NBA", "NFL"])
     performance_threshold: float = Field(default=70.0, ge=0, le=100)
     max_request_body_bytes: int = Field(default=1_048_576, gt=0)
     shutdown_deadline_seconds: float = Field(default=30.0, gt=0)

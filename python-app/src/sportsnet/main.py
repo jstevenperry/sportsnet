@@ -1,6 +1,7 @@
 """FastAPI application factory and Uvicorn entry point."""
 
 import asyncio
+import contextlib
 import functools
 import logging
 import os
@@ -32,6 +33,11 @@ from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.odds_download import OddsDownloadService
+from sportsnet.application.odds_scheduler import (
+    LOCK_FILE_NAME,
+    OddsScheduleLock,
+    OddsScheduler,
+)
 from sportsnet.application.predictions import predictions_source
 from sportsnet.application.simulation_workers import build_simulation_dependencies
 from sportsnet.application.tournament import TournamentService
@@ -111,9 +117,18 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         _verify_writable_directory(settings.model_root)
+        scheduler_task = (
+            asyncio.create_task(dependencies.odds_scheduler.run())
+            if dependencies.odds_scheduler is not None
+            else None
+        )
         try:
             yield
         finally:
+            if scheduler_task is not None:
+                scheduler_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await scheduler_task
             if dependencies.batch is not None:
                 stopped = await asyncio.to_thread(
                     dependencies.batch.shutdown,
@@ -243,6 +258,20 @@ def create_application() -> FastAPI:
         models=models,
         backend=backend,
     )
+    odds = OddsDownloadService(
+        resource_root=settings.resource_root,
+        api_key=os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"),
+        status=status,
+    )
+    odds_scheduler = (
+        OddsScheduler(
+            downloader=odds,
+            sports=settings.odds_schedule_sports,
+            lock=OddsScheduleLock(settings.resource_root / LOCK_FILE_NAME),
+        )
+        if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY")
+        else None
+    )
     dependencies = ApplicationDependencies(
         registry=registry,
         training=training,
@@ -262,11 +291,8 @@ def create_application() -> FastAPI:
             provider.data_root,
             {"NBA": canonicalize_team},
         ),
-        odds=OddsDownloadService(
-            resource_root=settings.resource_root,
-            api_key=os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"),
-            status=status,
-        ),
+        odds=odds,
+        odds_scheduler=odds_scheduler,
     )
     return create_app(settings, dependencies)
 

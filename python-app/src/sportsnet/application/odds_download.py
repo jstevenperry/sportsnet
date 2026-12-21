@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -26,6 +27,7 @@ ODDS_REQUEST_PARAMS = {
     "dateFormat": "iso",
 }
 NO_ODDS_AVAILABLE = "NO ODDS AVAILABLE"
+CENTRAL_TIME = ZoneInfo("America/Chicago")
 
 # httpx logs full request URLs at INFO, and the API key is sent in the query string.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -66,7 +68,7 @@ class OddsDownloadResult:
 
 
 def _local_today() -> date:
-    return datetime.now().astimezone().date()
+    return datetime.now(CENTRAL_TIME).date()
 
 
 class OddsDownloadService:
