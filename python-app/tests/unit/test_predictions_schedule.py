@@ -109,6 +109,24 @@ def test_recent_final_games_and_upcoming_games_are_split(data_root: Path) -> Non
     assert [game["id"] for game in schedule["upcoming"]] == [3, 4]
 
 
+def test_unplayed_game_dated_before_today_is_upcoming(data_root: Path) -> None:
+    _write_season(
+        data_root,
+        2026,
+        {
+            "BOS": [
+                _game(1, "2026-10-21", "New Jersey Nets", "Boston Celtics"),
+                _game(5, "2026-10-23", "Boston Celtics", "Chicago Bulls", status="scheduled"),
+            ]
+        },
+    )
+
+    schedule = load_schedule(data_root, date(2026, 10, 28), 7)
+
+    assert [game["id"] for game in schedule["recent"]] == [1]
+    assert [game["id"] for game in schedule["upcoming"]] == [5]
+
+
 def test_games_are_deduplicated_across_team_files(data_root: Path) -> None:
     _season_2026(data_root)
 

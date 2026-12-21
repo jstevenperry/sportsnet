@@ -66,7 +66,7 @@ def load_schedule(
                     _row(game, canonical_team)
                     | {"invalid": _is_invalid(data_date, day, season_ended)}
                 )
-        elif day >= today:
+        else:
             upcoming.append(_row(game, canonical_team))
 
     return {
