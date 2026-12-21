@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { scanPorts, startPolling } from "@/lib/scanner";
-import type { Responder } from "@/lib/types";
+import { findFreeSportsnetPort, scanPorts, startPolling } from "@/lib/scanner";
+import type { Responder, RunStatus } from "@/lib/types";
 
 const statusBody = { port: 8287, runs: [] };
+const runningStatus = { port: 8287, runs: [{ state: "RUNNING" } as RunStatus] };
 
 function routeFetch(routes: Record<string, () => Promise<Response>>) {
   return vi.fn(async (url: string) => {
@@ -41,6 +42,48 @@ describe("scanPorts", () => {
       { kind: "sportsnet", port: 8287, status: statusBody },
       { kind: "unknown", port: 8288 },
     ]);
+  });
+});
+
+describe("findFreeSportsnetPort", () => {
+  it("returns the lowest SportsNet port that has no running run", async () => {
+    const fetchImpl = routeFetch({
+      "http://localhost:8287/status": async () =>
+        new Response(JSON.stringify(runningStatus), { status: 200 }),
+      "http://localhost:8288/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+      "http://localhost:8289/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+    });
+
+    const port = await findFreeSportsnetPort({
+      baseUrl: "http://localhost",
+      portStart: 8287,
+      portEnd: 8290,
+      timeoutMs: 500,
+      fetchImpl,
+    });
+
+    expect(port).toBe(8288);
+  });
+
+  it("returns null when every SportsNet process is busy and the other ports are not SportsNet", async () => {
+    const fetchImpl = routeFetch({
+      "http://localhost:8287/status": async () =>
+        new Response(JSON.stringify(runningStatus), { status: 200 }),
+      "http://localhost:8288/status": async () =>
+        new Response("<html>", { status: 200 }),
+    });
+
+    const port = await findFreeSportsnetPort({
+      baseUrl: "http://localhost",
+      portStart: 8287,
+      portEnd: 8288,
+      timeoutMs: 500,
+      fetchImpl,
+    });
+
+    expect(port).toBeNull();
   });
 });
 

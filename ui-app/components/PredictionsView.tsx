@@ -9,19 +9,26 @@ import { getRunState, runPrediction, subscribeToRuns } from "@/lib/prediction-ru
 
 interface PredictionsViewProps {
   sport: string;
-  port: number;
 }
 
-export function PredictionsView({ sport, port }: PredictionsViewProps) {
+export function PredictionsView({ sport }: PredictionsViewProps) {
   const run = useSyncExternalStore(subscribeToRuns, () => getRunState(sport));
   const [lookbackInput, setLookbackInput] = useState(run.lookbackInput);
 
-  const { phase, error, schedule, ranking, networksUsed, elapsedMillis } = run;
+  const { phase, error, port, schedule, ranking, networksUsed, elapsedMillis } = run;
   const lookbackValid = /^\d+$/.test(lookbackInput.trim());
   const busy = phase === "loading" || phase === "simulating";
 
   function startPredictions() {
-    void runPrediction(sport, { baseUrl: config.baseUrl, port, lookbackInput: lookbackInput.trim() });
+    void runPrediction(sport, {
+      lookbackInput: lookbackInput.trim(),
+      scan: {
+        baseUrl: config.baseUrl,
+        portStart: config.portStart,
+        portEnd: config.portEnd,
+        timeoutMs: config.portTimeoutMs,
+      },
+    });
   }
 
   function downloadResults() {
@@ -66,7 +73,7 @@ export function PredictionsView({ sport, port }: PredictionsViewProps) {
       {!lookbackValid && <p>Lookback must be a whole number of days, 0 or more.</p>}
       {error && <p role="alert">{error}</p>}
 
-      {phase === "simulating" && schedule && run.startedAt !== null && (
+      {phase === "simulating" && schedule && run.startedAt !== null && port !== null && (
           <PredictionProgress
             port={port}
             sport={sport}

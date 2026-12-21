@@ -34,9 +34,6 @@ export default function Home() {
   );
 
   const selected = responders.find((r) => r.port === selectedPort) ?? null;
-  // Models and resources are shared, so any SportsNet process can run predictions.
-  const predictionPort =
-    responders.find((r) => r.kind === "sportsnet")?.port ?? null;
   const busy =
     selected?.kind === "sportsnet" &&
     selected.status.runs.some((run) => run.state === "RUNNING");
@@ -86,7 +83,6 @@ export default function Home() {
                 <button
                   type="button"
                   aria-pressed={selectedSport === sport}
-                  disabled={!predictionPort}
                   onClick={() => {
                     setSelectedSport(sport);
                     setSelectedPort(null);
@@ -101,15 +97,8 @@ export default function Home() {
         </aside>
 
         <div className="detail">
-          {selectedSport && predictionPort && (
-            <PredictionsView
-              key={`${selectedSport}-${predictionPort}`}
-              sport={selectedSport}
-              port={predictionPort}
-            />
-          )}
-          {selectedSport && !predictionPort && (
-            <p>No SportsNet process is running. Start one to run predictions.</p>
+          {selectedSport && (
+            <PredictionsView key={selectedSport} sport={selectedSport} />
           )}
 
           {!selectedSport && !selected && <p>Select a process to see its status.</p>}

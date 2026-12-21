@@ -1,6 +1,6 @@
 # SportsNet Control UI
 
-Next.js control app for SportsNet processes. It scans a port range on the local host, shows each SportsNet process and its runs, and starts single training, batch training, or simulation runs.
+Next.js control app for SportsNet processes. It scans a port range on the local host, shows each SportsNet process and its runs, and starts single training, batch training, or simulation runs. A prediction run scans from the lowest port up and uses the first SportsNet process with no running run. If none is free, it reports `NO FREE PROCESS TRY AGAIN LATER`.
 
 ## Configuration
 

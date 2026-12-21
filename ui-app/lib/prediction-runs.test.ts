@@ -31,6 +31,7 @@ function deferred<T>() {
 
 function fakeApi(overrides: Partial<PredictionApi> = {}): PredictionApi {
   return {
+    findFreeSportsnetPort: async () => 8287,
     fetchSchedule: async () => schedule,
     startRun: async () => ({ ok: true, status: 200, contentType: "text/csv", text: "csv" }),
     parseRankingCsv: () => ranking,
@@ -38,10 +39,46 @@ function fakeApi(overrides: Partial<PredictionApi> = {}): PredictionApi {
   };
 }
 
-const input = { baseUrl: "http://localhost", port: 8080, lookbackInput: "7" };
+const input = {
+  lookbackInput: "7",
+  scan: { baseUrl: "http://localhost", portStart: 8287, portEnd: 8400, timeoutMs: 500 },
+};
 
 describe("prediction runs", () => {
   beforeEach(() => clearPredictionRuns());
+
+  it("runs the simulation on the port the free-process search returns", async () => {
+    const ports: number[] = [];
+    await runPrediction(
+      "NFL",
+      input,
+      fakeApi({
+        findFreeSportsnetPort: async () => 8288,
+        fetchSchedule: async (args) => {
+          ports.push(args.port);
+          return schedule;
+        },
+        startRun: async (args) => {
+          ports.push(args.port);
+          return { ok: true, status: 200, contentType: "text/csv", text: "csv" };
+        },
+      }),
+    );
+
+    expect(ports).toEqual([8288, 8288]);
+    expect(getRunState("NFL")).toMatchObject({ phase: "ready", port: 8288 });
+  });
+
+  it("reports NO FREE PROCESS when no SportsNet process is free", async () => {
+    const fetchSchedule = vi.fn(async () => schedule);
+    await runPrediction("NFL", input, fakeApi({ findFreeSportsnetPort: async () => null, fetchSchedule }));
+
+    expect(fetchSchedule).not.toHaveBeenCalled();
+    expect(getRunState("NFL")).toMatchObject({
+      phase: "error",
+      error: "NO FREE PROCESS TRY AGAIN LATER",
+    });
+  });
 
   it("keeps a completed run available after the caller has moved on", async () => {
     await runPrediction("NFL", input, fakeApi());

@@ -1,15 +1,19 @@
 import { fetchSchedule } from "@/lib/predictions-client";
 import { type PredictionSchedule } from "@/lib/predictions";
 import { parseRankingCsv, type ParsedRanking } from "@/lib/ranking-table";
+import { findFreeSportsnetPort, type ScanOptions } from "@/lib/scanner";
 import { startRun, type RunResult } from "@/lib/run-client";
 
 // Run state lives outside React so a run keeps going, and keeps its result, when its view unmounts.
 export type RunPhase = "idle" | "loading" | "simulating" | "ready" | "error";
 
+export const NO_FREE_PROCESS_MESSAGE = "NO FREE PROCESS TRY AGAIN LATER";
+
 export interface RunState {
   phase: RunPhase;
   error: string | null;
   lookbackInput: string;
+  port: number | null;
   startedAt: number | null;
   schedule: PredictionSchedule | null;
   ranking: ParsedRanking | null;
@@ -18,28 +22,29 @@ export interface RunState {
 }
 
 export interface PredictionApi {
+  findFreeSportsnetPort: typeof findFreeSportsnetPort;
   fetchSchedule: typeof fetchSchedule;
   startRun: typeof startRun;
   parseRankingCsv: typeof parseRankingCsv;
 }
 
 export interface PredictionRunInput {
-  baseUrl: string;
-  port: number;
   lookbackInput: string;
+  scan: Omit<ScanOptions, "fetchImpl">;
 }
 
 const IDLE: RunState = {
   phase: "idle",
   error: null,
   lookbackInput: "7",
+  port: null,
   startedAt: null,
   schedule: null,
   ranking: null,
   networksUsed: null,
   elapsedMillis: null,
 };
-const defaultApi: PredictionApi = { fetchSchedule, startRun, parseRankingCsv };
+const defaultApi: PredictionApi = { findFreeSportsnetPort, fetchSchedule, startRun, parseRankingCsv };
 const states = new Map<string, RunState>();
 const listeners = new Set<() => void>();
 
@@ -63,7 +68,7 @@ function update(sport: string, patch: Partial<RunState>): void {
   listeners.forEach((listener) => listener());
 }
 
-// Starts a run for one sport. A second start while a run is in progress is ignored.
+// Starts a run for one sport on the lowest free SportsNet process. A second start while a run is in progress is ignored.
 export async function runPrediction(
   sport: string,
   input: PredictionRunInput,
@@ -75,6 +80,7 @@ export async function runPrediction(
   update(sport, {
     phase: "loading",
     error: null,
+    port: null,
     ranking: null,
     networksUsed: null,
     elapsedMillis: null,
@@ -82,16 +88,22 @@ export async function runPrediction(
     startedAt: Date.now(),
   });
   try {
+    const port = await api.findFreeSportsnetPort(input.scan);
+    if (port === null) {
+      update(sport, { phase: "error", error: NO_FREE_PROCESS_MESSAGE });
+      return;
+    }
+    update(sport, { port });
     const loaded = await api.fetchSchedule({
-      baseUrl: input.baseUrl,
-      port: input.port,
+      baseUrl: input.scan.baseUrl,
+      port,
       sport,
       lookbackDays: Number(input.lookbackInput),
     });
     update(sport, { schedule: loaded, phase: "simulating" });
     const result: RunResult = await api.startRun({
-      baseUrl: input.baseUrl,
-      port: input.port,
+      baseUrl: input.scan.baseUrl,
+      port,
       sport,
       runType: "SIMULATION",
       body: { tournamentYear: loaded.tournamentYear },
