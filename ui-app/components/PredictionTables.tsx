@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatDuration } from "@/lib/format-duration";
 import {
   CURB_STOMP_FACTORS,
   formatDataDate,
@@ -17,10 +18,11 @@ interface PredictionTablesProps {
   schedule: PredictionSchedule;
   scores: ReadonlyMap<string, string>;
   networksUsed?: number | null;
+  elapsedMillis?: number | null;
 }
 
 // Shows recent results with the whole row colored by whether the SportsNet prediction was correct.
-export function PredictionTables({ schedule, scores, networksUsed = null }: PredictionTablesProps) {
+export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
   const [curbStompFactor, setCurbStompFactor] = useState<number>(100);
   const [nailBiterPercent, setNailBiterPercent] = useState<number>(50);
   return (
@@ -29,6 +31,11 @@ export function PredictionTables({ schedule, scores, networksUsed = null }: Pred
         {networksUsed !== null && (
           <span>
             <span className="pill-label">Number of networks used</span> <strong>{networksUsed}</strong>
+          </span>
+        )}
+        {elapsedMillis !== null && (
+          <span>
+            <span className="pill-label">Elapsed time</span> <strong>{formatDuration(elapsedMillis / 1000)}</strong>
           </span>
         )}
         {schedule.dataDate && (

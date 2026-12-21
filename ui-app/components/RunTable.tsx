@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RankingTable } from "@/components/RankingTable";
 import { cancelRun } from "@/lib/cancel-client";
 import { dismissRun } from "@/lib/dismiss-client";
+import { formatDuration } from "@/lib/format-duration";
 import {
   SEASON_TYPE_LABELS,
   downloadEtaSeconds,
@@ -18,14 +19,6 @@ interface RunTableProps {
   baseUrl?: string;
   port?: number;
   fetchImpl?: FetchLike;
-}
-
-function formatDuration(totalSeconds: number): string {
-  const total = Math.max(0, Math.round(totalSeconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
 function formatElapsed(run: RunStatus, now: number): string {

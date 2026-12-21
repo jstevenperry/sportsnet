@@ -54,6 +54,24 @@ describe("prediction runs", () => {
     });
   });
 
+  it("records the elapsed time from start until the results are ready", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(0);
+      const simulation = deferred<{ ok: true; status: number; contentType: string | null; text: string }>();
+      const running = runPrediction("NFL", input, fakeApi({ startRun: () => simulation.promise }));
+      await vi.waitFor(() => expect(getRunState("NFL").phase).toBe("simulating"));
+
+      vi.setSystemTime(65_000);
+      simulation.resolve({ ok: true, status: 200, contentType: "text/csv", text: "csv" });
+      await running;
+
+      expect(getRunState("NFL").elapsedMillis).toBe(65_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("records the number of networks the simulation used", async () => {
     await runPrediction(
       "NFL",

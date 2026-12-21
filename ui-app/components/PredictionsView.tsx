@@ -16,7 +16,7 @@ export function PredictionsView({ sport, port }: PredictionsViewProps) {
   const run = useSyncExternalStore(subscribeToRuns, () => getRunState(sport));
   const [lookbackInput, setLookbackInput] = useState(run.lookbackInput);
 
-  const { phase, error, schedule, ranking, networksUsed } = run;
+  const { phase, error, schedule, ranking, networksUsed, elapsedMillis } = run;
   const lookbackValid = /^\d+$/.test(lookbackInput.trim());
   const busy = phase === "loading" || phase === "simulating";
 
@@ -76,7 +76,7 @@ export function PredictionsView({ sport, port }: PredictionsViewProps) {
       )}
 
       {phase === "ready" && schedule && ranking && (
-        <PredictionTables schedule={schedule} scores={scoreByTeam(ranking.rows)} networksUsed={networksUsed} />
+        <PredictionTables schedule={schedule} scores={scoreByTeam(ranking.rows)} networksUsed={networksUsed} elapsedMillis={elapsedMillis} />
       )}
     </section>
   );

@@ -21,6 +21,8 @@ class KerasHandle:
     spec: ModelSpec
 
 
+_PREDICT_CHUNK_ROWS = 32_000
+
 _ACTIVATIONS = {
     "ELU": "elu",
     "GELU": "gelu",
@@ -141,8 +143,8 @@ class KerasBackend:
             raise ValidationError("prediction features have invalid shape or values")
         expected = (values.shape[0], len(typed_handle.spec.output_classes))
         predictions = np.empty(expected, dtype=np.float64)
-        for start in range(0, len(values), 32):
-            batch_values = values[start : start + 32]
+        for start in range(0, len(values), _PREDICT_CHUNK_ROWS):
+            batch_values = values[start : start + _PREDICT_CHUNK_ROWS]
             batch_predictions = np.asarray(
                 model(batch_values, training=False), dtype=np.float64
             )

@@ -36,6 +36,14 @@ describe("PredictionTables", () => {
     expect(line?.textContent).toContain("3");
   });
 
+  it("shows the elapsed time on the same line as the other run details", () => {
+    render(<PredictionTables schedule={schedule} scores={new Map()} networksUsed={3} elapsedMillis={65_000} />);
+
+    const line = screen.getByText("Elapsed time").closest("p");
+    expect(line?.classList.contains("predictions-meta")).toBe(true);
+    expect(line?.textContent).toContain("00:01:05");
+  });
+
   it("collapses the Upcoming games section by default", () => {
     const { container } = render(<PredictionTables schedule={schedule} scores={new Map()} />);
 

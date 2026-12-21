@@ -14,6 +14,7 @@ export interface RunState {
   schedule: PredictionSchedule | null;
   ranking: ParsedRanking | null;
   networksUsed: number | null;
+  elapsedMillis: number | null;
 }
 
 export interface PredictionApi {
@@ -36,6 +37,7 @@ const IDLE: RunState = {
   schedule: null,
   ranking: null,
   networksUsed: null,
+  elapsedMillis: null,
 };
 const defaultApi: PredictionApi = { fetchSchedule, startRun, parseRankingCsv };
 const states = new Map<string, RunState>();
@@ -75,6 +77,7 @@ export async function runPrediction(
     error: null,
     ranking: null,
     networksUsed: null,
+    elapsedMillis: null,
     lookbackInput: input.lookbackInput,
     startedAt: Date.now(),
   });
@@ -102,7 +105,12 @@ export async function runPrediction(
       update(sport, { phase: "error", error: "The simulation did not return a ranking." });
       return;
     }
-    update(sport, { ranking: parsed, networksUsed: result.networksUsed ?? null, phase: "ready" });
+    update(sport, {
+      ranking: parsed,
+      networksUsed: result.networksUsed ?? null,
+      elapsedMillis: Date.now() - (getRunState(sport).startedAt ?? Date.now()),
+      phase: "ready",
+    });
   } catch (caught) {
     update(sport, { phase: "error", error: caught instanceof Error ? caught.message : "Prediction failed." });
   }

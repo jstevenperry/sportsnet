@@ -4,10 +4,12 @@ import csv
 import gc
 import io
 import logging
+import multiprocessing
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from typing import Any, Protocol
 
 import numpy as np
@@ -45,6 +47,10 @@ class TournamentBackend(Protocol):
     def predict_scores(self, model: object, features: NDArray[Any]) -> NDArray[Any]: ...
 
 
+WorkerDependencies = Callable[[], tuple[TournamentModels, TournamentBackend]]
+NetworkResult = tuple[tuple[float, ...] | None, str | None]
+
+
 class TournamentService:
     def __init__(
         self,
@@ -59,9 +65,17 @@ class TournamentService:
         nfl_playoff_results: Callable[[int], tuple[PlayoffGame, ...] | None]
         | None = None,
         status: StatusService | None = None,
+        max_workers: int = 1,
+        worker_factory: WorkerDependencies | None = None,
     ) -> None:
         if not np.isfinite(distance_factor):
             raise ValidationError("tournament distance factor must be finite")
+        if max_workers < 1:
+            raise ValidationError("simulation max_workers must be at least 1")
+        if max_workers > 1 and worker_factory is None:
+            raise ValidationError("process pool simulations require a worker factory")
+        self.max_workers = max_workers
+        self.worker_factory = worker_factory
         self.registry = registry
         self.status = status or StatusService()
         self.data = data
@@ -139,29 +153,21 @@ class TournamentService:
             )
             total = len(eligible_ids)
             loop_started = time.monotonic()
-            for position, model_id in enumerate(eligible_ids, start=1):
-                _raise_if_cancelled(cancellation)
-                completed = position - 1
-                eta_seconds = None
-                if completed > ETA_MIN_COMPLETED_MODELS:
-                    average = (time.monotonic() - loop_started) / completed
-                    eta_seconds = average * (total - completed)
-                self.status.set_activity(
-                    correlation_id,
-                    "scoring",
-                    Progress(position, total),
-                    estimated_remaining_seconds=eta_seconds,
-                )
-                model_started = time.monotonic()
-                try:
-                    used = self._score_model(
-                        model_id, schema, team_names, matrix, aggregated, correlation_id
-                    )
-                finally:
-                    gc.collect()
+            # Results arrive in network order, so the sums below match a sequential run.
+            scored = self._scored_networks(
+                eligible_ids, schema, team_names, matrix, correlation_id, cancellation
+            )
+            for position, (model_id, distances, reason, network_seconds) in enumerate(
+                scored, start=1
+            ):
+                if reason is not None:
+                    self._warn(correlation_id, schema.sport_id, model_id, reason)
+                used = distances is not None
+                if distances is not None:
+                    for index, team in enumerate(team_names):
+                        aggregated[team] += distances[index]
                 valid_models += int(used)
-                now = time.monotonic()
-                elapsed = now - loop_started
+                elapsed = time.monotonic() - loop_started
                 remaining = elapsed / position * (total - position)
                 logger.info(
                     "Simulation %s network %d of %d (%s) %s: network elapsed %s, "
@@ -171,7 +177,7 @@ class TournamentService:
                     total,
                     model_id,
                     "used" if used else "skipped",
-                    _format_duration(now - model_started),
+                    _format_duration(network_seconds),
                     _format_duration(elapsed),
                     _format_duration(remaining),
                 )
@@ -281,54 +287,83 @@ class TournamentService:
             raise ValidationError(message)
         return tuple(eligible)
 
-    def _score_model(
+    def _report_scoring(
+        self, correlation_id: str, position: int, total: int, loop_started: float
+    ) -> None:
+        completed = position - 1
+        eta_seconds = None
+        if completed > ETA_MIN_COMPLETED_MODELS:
+            average = (time.monotonic() - loop_started) / completed
+            eta_seconds = average * (total - completed)
+        self.status.set_activity(
+            correlation_id,
+            "scoring",
+            Progress(position, total),
+            estimated_remaining_seconds=eta_seconds,
+        )
+
+    def _scored_networks(
         self,
-        model_id: str,
+        eligible_ids: Sequence[str],
         schema: SportSchema,
         team_names: Sequence[str],
         matrix: NDArray[Any],
-        aggregated: dict[str, float],
         correlation_id: str,
-    ) -> bool:
-        try:
-            loaded = self.models.load(model_id, schema.sport_id, schema)
-        except (NotFoundError, RepositoryError) as error:
-            self._warn(correlation_id, schema.sport_id, model_id, str(error))
-            return False
-        model = loaded.model
-        preprocessor = loaded.preprocessor
-        prepared = preprocessor.transform(matrix.tolist())
-        predictions = np.asarray(
-            self.backend.predict_scores(model, prepared), dtype=np.float64
-        )
-        expected_shape = (len(team_names), schema.output_width)
-        if predictions.shape != expected_shape or not np.isfinite(predictions).all():
-            self._warn(
-                correlation_id,
-                schema.sport_id,
-                model_id,
-                "invalid prediction shape or non-finite score",
-            )
-            return False
-        if (
-            np.any(predictions < 0)
-            or np.any(predictions > 1)
-            or not np.allclose(predictions.sum(axis=1), 1.0, atol=1e-5)
-        ):
-            self._warn(
-                correlation_id,
-                schema.sport_id,
-                model_id,
-                "predictions are not valid class probabilities",
-            )
-            return False
-        for index, team in enumerate(team_names):
-            distance = sum(
-                float(probability) * (class_index + self.distance_factor)
-                for class_index, probability in enumerate(predictions[index])
-            )
-            aggregated[team] += distance
-        return True
+        cancellation: threading.Event,
+    ) -> Iterator[tuple[str, tuple[float, ...] | None, str | None, float]]:
+        """Yield (model_id, distances, skip reason, seconds) in network order."""
+        total = len(eligible_ids)
+        loop_started = time.monotonic()
+        if self.max_workers == 1:
+            for position, model_id in enumerate(eligible_ids, start=1):
+                _raise_if_cancelled(cancellation)
+                self._report_scoring(correlation_id, position, total, loop_started)
+                started = time.monotonic()
+                try:
+                    distances, reason = _score_network(
+                        self.models,
+                        self.backend,
+                        model_id,
+                        schema,
+                        team_names,
+                        matrix,
+                        self.distance_factor,
+                    )
+                finally:
+                    gc.collect()
+                yield model_id, distances, reason, time.monotonic() - started
+            return
+
+        assert self.worker_factory is not None
+        with ProcessPoolExecutor(
+            max_workers=self.max_workers,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_initialize_worker,
+            initargs=(self.worker_factory,),
+        ) as executor:
+            futures = [
+                executor.submit(
+                    _score_in_worker,
+                    model_id,
+                    schema,
+                    team_names,
+                    matrix,
+                    self.distance_factor,
+                )
+                for model_id in eligible_ids
+            ]
+            try:
+                for position, (model_id, future) in enumerate(
+                    zip(eligible_ids, futures, strict=True), start=1
+                ):
+                    _raise_if_cancelled(cancellation)
+                    self._report_scoring(correlation_id, position, total, loop_started)
+                    started = time.monotonic()
+                    distances, reason = future.result()
+                    yield model_id, distances, reason, time.monotonic() - started
+            finally:
+                for future in futures:
+                    future.cancel()
 
     def _warn(
         self,
@@ -341,6 +376,74 @@ class TournamentService:
     ) -> None:
         if log:
             logger.warning("Simulation skipping network %s: %s", model_id, reason)
+
+
+def _score_network(
+    models: TournamentModels,
+    backend: TournamentBackend,
+    model_id: str,
+    schema: SportSchema,
+    team_names: Sequence[str],
+    matrix: NDArray[Any],
+    distance_factor: float,
+) -> NetworkResult:
+    """Return per-team distances in team_names order, or the reason it was skipped."""
+    try:
+        loaded = models.load(model_id, schema.sport_id, schema)
+    except (NotFoundError, RepositoryError) as error:
+        return None, str(error)
+    prepared = loaded.preprocessor.transform(matrix.tolist())
+    predictions = np.asarray(
+        backend.predict_scores(loaded.model, prepared), dtype=np.float64
+    )
+    expected_shape = (len(team_names), schema.output_width)
+    if predictions.shape != expected_shape or not np.isfinite(predictions).all():
+        return None, "invalid prediction shape or non-finite score"
+    if (
+        np.any(predictions < 0)
+        or np.any(predictions > 1)
+        or not np.allclose(predictions.sum(axis=1), 1.0, atol=1e-5)
+    ):
+        return None, "predictions are not valid class probabilities"
+    distances = tuple(
+        sum(
+            float(probability) * (class_index + distance_factor)
+            for class_index, probability in enumerate(predictions[index])
+        )
+        for index in range(len(team_names))
+    )
+    return distances, None
+
+
+_worker_models: TournamentModels | None = None
+_worker_backend: TournamentBackend | None = None
+
+
+def _initialize_worker(factory: WorkerDependencies) -> None:
+    global _worker_models, _worker_backend
+    _worker_models, _worker_backend = factory()
+
+
+def _score_in_worker(
+    model_id: str,
+    schema: SportSchema,
+    team_names: Sequence[str],
+    matrix: NDArray[Any],
+    distance_factor: float,
+) -> NetworkResult:
+    assert _worker_models is not None and _worker_backend is not None
+    try:
+        return _score_network(
+            _worker_models,
+            _worker_backend,
+            model_id,
+            schema,
+            team_names,
+            matrix,
+            distance_factor,
+        )
+    finally:
+        gc.collect()
 
 
 def _season_locations(data: object, sport: str, year: int) -> tuple[str, ...]:

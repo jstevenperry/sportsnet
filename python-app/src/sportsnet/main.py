@@ -1,6 +1,7 @@
 """FastAPI application factory and Uvicorn entry point."""
 
 import asyncio
+import functools
 import logging
 import os
 import signal
@@ -31,6 +32,7 @@ from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.predictions import predictions_source
+from sportsnet.application.simulation_workers import build_simulation_dependencies
 from sportsnet.application.tournament import TournamentService
 from sportsnet.application.training import TrainingService
 from sportsnet.config import AppSettings
@@ -227,6 +229,10 @@ def create_application() -> FastAPI:
         available_tournament_years=provider.available_tournament_years,
         distance_factor=settings.tournament_distance_factor,
         nfl_playoff_results=provider.load_nfl_playoff_results,
+        max_workers=settings.simulation_workers,
+        worker_factory=functools.partial(
+            build_simulation_dependencies, settings.model_root
+        ),
     )
     evaluation = EvaluationService(
         registry=registry,
