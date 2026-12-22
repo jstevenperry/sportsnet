@@ -209,6 +209,15 @@ legend {
   margin-bottom: 0.4rem;
 }
 
+.legend-toggle {
+  margin-left: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
 .field-row {
   display: grid;
   grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);

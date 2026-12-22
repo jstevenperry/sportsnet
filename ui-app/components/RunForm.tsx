@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { fetchNetworksMetadata, type FieldMeta } from "@/lib/metadata-client";
 import { fetchTrainingYears } from "@/lib/training-years-client";
 import { fetchTournamentYears } from "@/lib/tournament-years-client";
-import { defaultText, moveYear, optionsFor, yearsFromText } from "@/lib/form-values";
+import { defaultText, moveYear, optionsFor, textFromYears, yearsFromText } from "@/lib/form-values";
 import { fieldsForRunType } from "@/lib/run-types";
 import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
@@ -111,6 +111,17 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     };
     const moved = moveYear(values.selected, values.other, year, checked);
     setEdits((prev) => ({ ...prev, [name]: moved.selected, [other]: moved.other }));
+  }
+
+  function toggleAllYears(name: string) {
+    const other = OTHER_YEAR_FIELD[name];
+    const selected = yearsFromText(valueOf(visibleField(name)));
+    const allSelected = years.length > 0 && years.every((y) => selected.includes(y));
+    setEdits((prev) => ({
+      ...prev,
+      [name]: allSelected ? "" : textFromYears(years),
+      ...(allSelected ? {} : { [other]: "" }),
+    }));
   }
 
   function visibleField(name: string): FieldMeta {
@@ -274,6 +285,15 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
                     <legend>
                       {field.alias}
                       {field.required && <span> (required)</span>}
+                      <button
+                        type="button"
+                        className="legend-toggle"
+                        onClick={() => toggleAllYears(field.name)}
+                      >
+                        {selected.length === years.length && years.length > 0
+                          ? "UNSELECT ALL"
+                          : "SELECT ALL"}
+                      </button>
                     </legend>
                     <div className="year-options">
                     {years.map((year) => (

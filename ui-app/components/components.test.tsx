@@ -357,6 +357,35 @@ describe("RunForm", () => {
     ).toBe(true);
   });
 
+  it("SELECT ALL checks every training year and clears the evaluation years", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/,
+    });
+    const evalGroup = screen.getByRole("group", { name: /yearsToEvaluateNetwork/ });
+
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "SELECT ALL" }));
+
+    const trainBoxes = within(trainGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(trainBoxes.every((box) => box.checked)).toBe(true);
+    const evalBoxes = within(evalGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(evalBoxes.every((box) => !box.checked)).toBe(true);
+  });
+
+  it("SELECT ALL toggles to UNSELECT ALL and clears the training years", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/,
+    });
+
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "SELECT ALL" }));
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "UNSELECT ALL" }));
+
+    const trainBoxes = within(trainGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(trainBoxes.every((box) => !box.checked)).toBe(true);
+    expect(within(trainGroup).getByRole("button", { name: "SELECT ALL" })).toBeTruthy();
+  });
+
   it("un-selects a year from the other list when it is selected", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     const trainGroup = await screen.findByRole("group", {
