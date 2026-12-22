@@ -297,6 +297,47 @@ describe("buildResultsHtml", () => {
     expect(html).not.toMatch(/<td[^>]*#bfdbfe/);
   });
 
+  it("links the date to the event and each h2h price to its team link", () => {
+    const linked = game({
+      id: 7,
+      date: "2026-10-30",
+      homeScore: null,
+      awayScore: null,
+      h2h: {
+        home: -150,
+        away: 130,
+        event_link: "https://sportsbook.example/event",
+        home_link: "https://sportsbook.example/heat",
+        away_link: "https://sportsbook.example/celtics",
+      },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [linked] }, scores });
+
+    expect(html).toContain('<a href="https://sportsbook.example/event"');
+    expect(html).toContain('<a href="https://sportsbook.example/celtics"');
+    expect(html).toContain('<a href="https://sportsbook.example/heat"');
+    expect(html).toMatch(/<a href="https:\/\/sportsbook\.example\/celtics"[^>]*>\+130<\/a>,/);
+  });
+
+  it("writes plain text when the odds response has no links", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).not.toContain("<a ");
+  });
+
+  it("escapes link URLs in attributes", () => {
+    const quoted = game({
+      id: 8,
+      date: "2026-10-30",
+      homeScore: null,
+      awayScore: null,
+      h2h: { home: -150, away: 130, event_link: 'https://x.example/?a="b"&c=<d>' },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [quoted] }, scores });
+
+    expect(html).toContain('href="https://x.example/?a=&quot;b&quot;&amp;c=&lt;d&gt;"');
+  });
+
   it("adds ROAD WIN and UPSET pills to the upcoming table header", () => {
     const html = buildResultsHtml({ sport: "NBA", schedule, scores });
 

@@ -180,8 +180,8 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
         const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
         const prediction = predict(game, scores);
         return [
-          { text: game.date, style: rowStyle },
-          { text: matchupWithH2h(game, prediction), style: rowStyle },
+          { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
+          { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) },
           { text: `${game.awayScore} - ${game.homeScore}`, style: TONE_STYLES[pickTone] },
         ];
       }),
@@ -196,8 +196,8 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
         const prediction = predict(game, scores);
         const upset = isPotentialUpset(game, prediction) ? TONE_STYLES.correct : "";
         return [
-          { text: game.date, style: upset },
-          { text: matchupWithH2h(game, prediction), style: upset },
+          { text: game.date, style: upset, html: linkHtml(game.date, game.h2h?.event_link) },
+          { text: matchupWithH2h(game, prediction), style: upset, html: matchupHtml(game, prediction) },
           { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)] },
         ];
       }),
@@ -216,6 +216,8 @@ const TONE_STYLES: Record<PickTone, string> = {
 
 const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
 
+const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
+
 // Matches the view's table header colors (.prediction-table th in app/globals.css).
 const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
@@ -224,6 +226,20 @@ const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:no
 
 function pill(label: string, tone: string): string {
   return `<span style="display:inline-block;white-space:nowrap;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${label}</span>`;
+}
+
+// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+function matchupHtml(game: ScheduleGame, prediction: Prediction): string {
+  const h2h = game.h2h;
+  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
+  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
+  return `${away} at ${home}`;
+}
+
+// Matches the on-screen odds links (.odds-link in app/globals.css). Plain text when no link is given.
+function linkHtml(text: string, href: string | undefined): string {
+  if (!href) return escapeHtml(text);
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="${LINK_STYLE}">${escapeHtml(text)}</a>`;
 }
 
 function block(name: string, attributes: string, inner: string): string {
