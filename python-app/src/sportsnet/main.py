@@ -29,15 +29,22 @@ from sportsnet.api.nba import create_sport_router as create_nba_router
 from sportsnet.api.ncaabb import create_sport_router as create_ncaabb_router
 from sportsnet.api.nfl import create_sport_router as create_nfl_router
 from sportsnet.application.batch import BatchService
+from sportsnet.application.daily_scheduler import (
+    LOCK_FILE_NAME,
+    DailyJob,
+    DailyScheduler,
+    SchedulerLock,
+)
 from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
+from sportsnet.application.download_scheduler import (
+    DOWNLOAD_RUN_TIME,
+    SeasonDownloadRun,
+    latest_season_year,
+)
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.odds_download import OddsDownloadService
-from sportsnet.application.odds_scheduler import (
-    LOCK_FILE_NAME,
-    OddsScheduleLock,
-    OddsScheduler,
-)
+from sportsnet.application.odds_scheduler import ODDS_RUN_TIME, OddsDownloadRun
 from sportsnet.application.predictions import predictions_source
 from sportsnet.application.simulation_workers import build_simulation_dependencies
 from sportsnet.application.tournament import TournamentService
@@ -118,8 +125,8 @@ def create_app(settings: AppSettings, dependencies: ApplicationDependencies) -> 
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         _verify_writable_directory(settings.model_root)
         scheduler_task = (
-            asyncio.create_task(dependencies.odds_scheduler.run())
-            if dependencies.odds_scheduler is not None
+            asyncio.create_task(dependencies.daily_scheduler.run())
+            if dependencies.daily_scheduler is not None
             else None
         )
         try:
@@ -263,13 +270,41 @@ def create_application() -> FastAPI:
         api_key=os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"),
         status=status,
     )
-    odds_scheduler = (
-        OddsScheduler(
-            downloader=odds,
-            sports=settings.odds_schedule_sports,
-            lock=OddsScheduleLock(settings.resource_root / LOCK_FILE_NAME),
+    downloads = DownloadService(
+        resource_root=settings.resource_root,
+        api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
+        throttle=RequestThrottle(request_interval_from_env(os.environ)),
+        status=status,
+    )
+    daily_jobs: list[DailyJob] = []
+    if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"):
+        daily_jobs.append(
+            DailyJob(
+                "odds",
+                ODDS_RUN_TIME,
+                OddsDownloadRun(odds, settings.odds_schedule_sports),
+            )
         )
-        if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY")
+    if os.environ.get("BALLDONTLIE_API_TOKEN"):
+        daily_jobs.append(
+            DailyJob(
+                "season-downloads",
+                DOWNLOAD_RUN_TIME,
+                SeasonDownloadRun(
+                    service=downloads,
+                    sports=settings.download_schedule_sports,
+                    latest_season=lambda sport: latest_season_year(
+                        settings.resource_root, sport
+                    ),
+                ),
+            )
+        )
+    daily_scheduler = (
+        DailyScheduler(
+            jobs=daily_jobs,
+            lock=SchedulerLock(settings.resource_root / LOCK_FILE_NAME),
+        )
+        if daily_jobs
         else None
     )
     dependencies = ApplicationDependencies(
@@ -281,18 +316,13 @@ def create_application() -> FastAPI:
         evaluation=evaluation,
         available_training_years=provider.available_training_years,
         status=status,
-        downloads=DownloadService(
-            resource_root=settings.resource_root,
-            api_token=os.environ.get("BALLDONTLIE_API_TOKEN"),
-            throttle=RequestThrottle(request_interval_from_env(os.environ)),
-            status=status,
-        ),
+        downloads=downloads,
         predictions=predictions_source(
             provider.data_root,
             {"NBA": canonicalize_team},
         ),
         odds=odds,
-        odds_scheduler=odds_scheduler,
+        daily_scheduler=daily_scheduler,
     )
     return create_app(settings, dependencies)
 
