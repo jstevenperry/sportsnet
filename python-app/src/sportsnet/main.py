@@ -34,6 +34,7 @@ from sportsnet.application.daily_scheduler import (
     DailyJob,
     DailyScheduler,
     SchedulerLock,
+    SlotJob,
 )
 from sportsnet.application.data_download import DownloadService
 from sportsnet.application.dependencies import ApplicationDependencies
@@ -44,7 +45,11 @@ from sportsnet.application.download_scheduler import (
 )
 from sportsnet.application.evaluation import EvaluationService
 from sportsnet.application.odds_download import OddsDownloadService
-from sportsnet.application.odds_scheduler import ODDS_RUN_TIME, OddsDownloadRun
+from sportsnet.application.odds_scheduler import (
+    OddsDownloadRun,
+    odds_interval_hours_from_env,
+    odds_run_times,
+)
 from sportsnet.application.predictions import predictions_source
 from sportsnet.application.simulation_workers import build_simulation_dependencies
 from sportsnet.application.tournament import TournamentService
@@ -276,12 +281,12 @@ def create_application() -> FastAPI:
         throttle=RequestThrottle(request_interval_from_env(os.environ)),
         status=status,
     )
-    daily_jobs: list[DailyJob] = []
+    daily_jobs: list[DailyJob | SlotJob] = []
     if os.environ.get("SPORTSNEURD_THEODDSAPI_KEY"):
         daily_jobs.append(
-            DailyJob(
+            SlotJob(
                 "odds",
-                ODDS_RUN_TIME,
+                odds_run_times(odds_interval_hours_from_env(os.environ)),
                 OddsDownloadRun(odds, settings.odds_schedule_sports),
             )
         )

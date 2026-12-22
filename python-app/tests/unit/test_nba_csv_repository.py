@@ -117,6 +117,7 @@ def test_team_name_canonicalization_strips_playoff_marker() -> None:
     [
         ("New Jersey Nets", "Brooklyn Nets"),
         ("New Orleans Hornets", "New Orleans Pelicans"),
+        ("New Orleans/Oklahoma City Hornets", "New Orleans Pelicans"),
         ("Charlotte Bobcats", "Charlotte Hornets"),
         ("LA Clippers", "Los Angeles Clippers"),
     ],

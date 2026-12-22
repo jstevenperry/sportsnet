@@ -1,13 +1,15 @@
 import { formatDuration } from "@/lib/format-duration";
 import {
   formatDataDate,
+  formatPrice,
   isPotentialUpset,
-  matchupWithH2h,
   predict,
   recentPickTone,
   upcomingPickTone,
   winnerLabel,
+  type Prediction,
   type PredictionSchedule,
+  type ScheduleGame,
 } from "@/lib/predictions";
 
 interface PredictionTablesProps {
@@ -15,6 +17,34 @@ interface PredictionTablesProps {
   scores: ReadonlyMap<string, string>;
   networksUsed?: number | null;
   elapsedMillis?: number | null;
+}
+
+function LinkedText({ text, href }: { text: string; href?: string }) {
+  if (!href) return <>{text}</>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="odds-link">
+      {text}
+    </a>
+  );
+}
+
+// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Prediction }) {
+  const h2h = game.h2h;
+  return (
+    <>
+      {game.awayTeam} (<LinkedText text={formatPrice(h2h?.away)} href={h2h?.away_link} />,{prediction.awayScore ?? "-"}) at{" "}
+      {game.homeTeam} (<LinkedText text={formatPrice(h2h?.home)} href={h2h?.home_link} />,{prediction.homeScore ?? "-"})
+    </>
+  );
+}
+
+function DateCell({ game, className }: { game: ScheduleGame; className?: string }) {
+  return (
+    <td className={className}>
+      <LinkedText text={game.date} href={game.h2h?.event_link} />
+    </td>
+  );
 }
 
 // Shows recent results with the whole row colored by whether the SportsNet prediction was correct.
@@ -66,8 +96,8 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 const rowClass = tone === "incorrect" ? "pick-incorrect" : undefined;
                 return (
                   <tr key={game.id}>
-                    <td className={rowClass}>{game.date}</td>
-                    <td className={rowClass}>{matchupWithH2h(game, prediction)}</td>
+                    <DateCell game={game} className={rowClass} />
+                    <td className={rowClass}><MatchupCell game={game} prediction={prediction} /></td>
                     <td className={`pick pick-${tone}`}>{`${game.awayScore} - ${game.homeScore}`}</td>
                   </tr>
                 );
@@ -110,8 +140,8 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 const prediction = predict(game, scores);
                 return (
                   <tr key={game.id}>
-                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}>{game.date}</td>
-                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}>{matchupWithH2h(game, prediction)}</td>
+                    <DateCell game={game} className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined} />
+                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}><MatchupCell game={game} prediction={prediction} /></td>
                     <td className={`pick pick-${upcomingPickTone(game, scores)}`}>{winnerLabel(prediction.winner)}</td>
                   </tr>
                 );

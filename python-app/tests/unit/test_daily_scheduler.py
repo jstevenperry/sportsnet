@@ -8,6 +8,7 @@ from sportsnet.application.daily_scheduler import (
     DailyJob,
     DailyScheduler,
     SchedulerLock,
+    SlotJob,
 )
 
 CENTRAL = ZoneInfo("America/Chicago")
@@ -48,6 +49,16 @@ def test_runs_once_at_the_job_time_then_waits_for_the_next_day(tmp_path: Path) -
     wake = scheduler.step(at(2026, 12, 21, 6, 0))
 
     assert run.calls == [at(2026, 12, 21, 6, 0)]
+    assert wake == at(2026, 12, 22, 6, 0)
+
+
+def test_a_process_started_after_the_job_time_skips_todays_run(tmp_path: Path) -> None:
+    run = RecordingRun()
+    scheduler = make_scheduler(tmp_path, DailyJob("odds", time(6, 0), run))
+
+    wake = scheduler.step(at(2026, 12, 21, 9, 0))
+
+    assert run.calls == []
     assert wake == at(2026, 12, 22, 6, 0)
 
 
@@ -129,3 +140,48 @@ def test_only_one_lock_holder_at_a_time(tmp_path: Path) -> None:
     first.release()
     assert second.try_acquire()
     second.release()
+
+
+def slot_job(run: RecordingRun) -> SlotJob:
+    return SlotJob("odds", (time(6, 0), time(10, 0), time(14, 0)), run)
+
+
+def test_slot_job_runs_at_each_slot_and_waits_for_the_next(tmp_path: Path) -> None:
+    run = RecordingRun()
+    scheduler = make_scheduler(tmp_path, slot_job(run))
+
+    assert scheduler.step(at(2026, 12, 21, 6, 0)) == at(2026, 12, 21, 10, 0)
+    assert scheduler.step(at(2026, 12, 21, 10, 0)) == at(2026, 12, 21, 14, 0)
+
+    assert run.calls == [at(2026, 12, 21, 6, 0), at(2026, 12, 21, 10, 0)]
+
+
+def test_slot_job_waits_for_the_next_slot_after_a_failed_run(tmp_path: Path) -> None:
+    run = RecordingRun(result=False)
+    scheduler = make_scheduler(tmp_path, slot_job(run))
+
+    wake = scheduler.step(at(2026, 12, 21, 6, 0))
+
+    assert wake == at(2026, 12, 21, 10, 0)
+    assert run.calls == [at(2026, 12, 21, 6, 0)]
+
+
+def test_slot_job_started_after_a_slot_skips_it(tmp_path: Path) -> None:
+    run = RecordingRun()
+    scheduler = make_scheduler(tmp_path, slot_job(run))
+
+    wake = scheduler.step(at(2026, 12, 21, 11, 0))
+
+    assert run.calls == []
+    assert wake == at(2026, 12, 21, 14, 0)
+
+
+def test_slot_job_after_the_last_slot_waits_for_the_first_slot_tomorrow(
+    tmp_path: Path,
+) -> None:
+    run = RecordingRun()
+    scheduler = make_scheduler(tmp_path, slot_job(run))
+
+    wake = scheduler.step(at(2026, 12, 21, 14, 1))
+
+    assert wake == at(2026, 12, 22, 6, 0)

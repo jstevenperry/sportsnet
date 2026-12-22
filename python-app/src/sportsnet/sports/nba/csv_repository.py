@@ -55,8 +55,11 @@ _MAX_LABEL = 5
 _ALIASES = {
     "New Jersey Nets": "Brooklyn Nets",
     "New Orleans Hornets": "New Orleans Pelicans",
+    "New Orleans/Oklahoma City Hornets": "New Orleans Pelicans",
     "Charlotte Bobcats": "Charlotte Hornets",
     "LA Clippers": "Los Angeles Clippers",
+    "Seattle SuperSonics": "Oklahoma City Thunder",
+    "Vancouver Grizzlies": "Memphis Grizzlies",
 }
 
 

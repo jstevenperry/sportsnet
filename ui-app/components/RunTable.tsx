@@ -73,10 +73,12 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
               <dt>Sport</dt>
               <dd>{run.sport ?? "—"}</dd>
             </div>
-            <div>
-              <dt>Activity</dt>
-              <dd>{run.activity ?? "—"}</dd>
-            </div>
+            {run.runType !== "ODDS_DOWNLOAD" && (
+              <div>
+                <dt>Activity</dt>
+                <dd>{run.activity ?? "—"}</dd>
+              </div>
+            )}
           </div>
           <div>
             <dt>Correlation ID</dt>
@@ -230,6 +232,14 @@ export function RunTable({ runs, baseUrl, port, fetchImpl }: RunTableProps) {
                 fetchImpl={fetchImpl}
               />
             )}
+          {run.runType === "ODDS_DOWNLOAD" && run.result && (
+            <details className="run-messages">
+              <summary>Messages</summary>
+              <div className="run-messages-body" aria-label="Odds messages">
+                <p>{run.result}</p>
+              </div>
+            </details>
+          )}
           {run.runType === "SIMULATION" &&
             run.state !== "RUNNING" &&
             run.result &&

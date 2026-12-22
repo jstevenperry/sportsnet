@@ -90,6 +90,43 @@ def _odds_path(root: Path, sport: str = "NBA") -> Path:
     return root / sport / "data" / "odds" / ODDS_FILE
 
 
+def _pretty(body: bytes) -> bytes:
+    return (json.dumps(json.loads(body), indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def _archive_dir(root: Path, sport: str = "NBA") -> Path:
+    return _odds_path(root, sport).parent / "archive"
+
+
+def _odds_body(last_update: str) -> bytes:
+    return json.dumps(
+        [
+            {
+                "id": "game-1",
+                "sport_key": "basketball_nba",
+                "bookmakers": [{"key": "draftkings", "last_update": last_update}],
+            }
+        ]
+    ).encode()
+
+
+def _market_level_body(last_update: str) -> bytes:
+    return json.dumps(
+        [
+            {
+                "id": "game-1",
+                "sport_key": "basketball_nba",
+                "bookmakers": [
+                    {
+                        "key": "draftkings",
+                        "markets": [{"key": "h2h", "last_update": last_update}],
+                    }
+                ],
+            }
+        ]
+    ).encode()
+
+
 def test_downloads_sports_file_and_odds_with_draftkings_h2h_american(
     tmp_path: Path,
 ) -> None:
@@ -97,8 +134,8 @@ def test_downloads_sports_file_and_odds_with_draftkings_h2h_american(
     result = _service(tmp_path, api).download("NBA")
 
     assert result.outcome is Outcome.COMPLETED
-    assert (tmp_path / "TheOddsAPI_Sports.json").read_bytes() == SPORTS_BODY
-    assert _odds_path(tmp_path).read_bytes() == EVENTS_BODY
+    assert (tmp_path / "TheOddsAPI_Sports.json").read_bytes() == _pretty(SPORTS_BODY)
+    assert _odds_path(tmp_path).read_bytes() == _pretty(EVENTS_BODY)
     odds_request = api.requests[-1]
     assert odds_request.url.path == "/v4/sports/basketball_nba/odds"
     params = dict(odds_request.url.params)
@@ -109,20 +146,9 @@ def test_downloads_sports_file_and_odds_with_draftkings_h2h_american(
         "bookmakers": "draftkings",
         "oddsFormat": "american",
         "dateFormat": "iso",
+        "includeLinks": "true",
+        "includeSids": "true",
     }
-
-
-def test_existing_odds_file_is_returned_without_any_api_call(tmp_path: Path) -> None:
-    (tmp_path / "TheOddsAPI_Sports.json").write_bytes(SPORTS_BODY)
-    _odds_path(tmp_path).parent.mkdir(parents=True)
-    _odds_path(tmp_path).write_bytes(EVENTS_BODY)
-    api = FakeApi()
-
-    result = _service(tmp_path, api).download("NBA")
-
-    assert api.requests == []
-    assert result.outcome is Outcome.COMPLETED
-    assert ODDS_FILE in result.message
 
 
 def test_existing_sports_file_is_used_without_fetching_it(tmp_path: Path) -> None:
@@ -157,6 +183,56 @@ def test_empty_odds_response_writes_empty_array_and_reports_no_odds(
     assert result.outcome is Outcome.COMPLETED
     assert result.message == "NO ODDS AVAILABLE"
     assert json.loads(_odds_path(tmp_path).read_bytes()) == []
+
+
+def test_empty_odds_response_keeps_existing_odds_file(tmp_path: Path) -> None:
+    existing = _odds_body("2026-12-22T10:00:00Z")
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_bytes(existing)
+    api = FakeApi(odds=b"[]")
+
+    result = _service(tmp_path, api).download("NBA")
+
+    assert result.outcome is Outcome.COMPLETED
+    assert _odds_path(tmp_path).read_bytes() == existing
+    assert not _archive_dir(tmp_path).exists()
+
+
+def test_newer_last_update_replaces_file_and_archives_the_old_one(
+    tmp_path: Path,
+) -> None:
+    old = _odds_body("2026-12-22T10:00:00Z")
+    new = _odds_body("2026-12-22T15:00:00Z")
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_bytes(old)
+
+    _service(tmp_path, FakeApi(odds=new)).download("NBA")
+
+    assert _odds_path(tmp_path).read_bytes() == _pretty(new)
+    archived = list(_archive_dir(tmp_path).glob("TheOddsAPI_20261221_*.json"))
+    assert [path.read_bytes() for path in archived] == [old]
+
+
+def test_last_update_not_newer_than_file_keeps_existing_file(tmp_path: Path) -> None:
+    existing = _odds_body("2026-12-22T15:00:00Z")
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_bytes(existing)
+
+    _service(tmp_path, FakeApi(odds=_odds_body("2026-12-22T10:00:00Z"))).download("NBA")
+
+    assert _odds_path(tmp_path).read_bytes() == existing
+    assert not _archive_dir(tmp_path).exists()
+
+
+def test_last_update_below_event_level_counts_for_replacement(tmp_path: Path) -> None:
+    old = _odds_body("2026-12-22T10:00:00Z")
+    new = _market_level_body("2026-12-22T15:00:00Z")
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_bytes(old)
+
+    _service(tmp_path, FakeApi(odds=new)).download("NBA")
+
+    assert _odds_path(tmp_path).read_bytes() == _pretty(new)
 
 
 def test_http_error_writes_no_file_and_does_not_expose_the_key(tmp_path: Path) -> None:

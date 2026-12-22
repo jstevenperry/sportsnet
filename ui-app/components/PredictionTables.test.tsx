@@ -127,6 +127,49 @@ describe("PredictionTables", () => {
     expect(within(recentTable).queryByRole("columnheader", { name: "h2h" })).toBeNull();
   });
 
+  it("links the game date to the bookmaker event link and each price to its outcome link", () => {
+    const upcoming = [
+      {
+        id: 4,
+        date: "2026-10-30",
+        homeTeam: "Alpha",
+        awayTeam: "Beta",
+        homeScore: null,
+        awayScore: null,
+        h2h: {
+          home: -150,
+          away: 130,
+          event_link: "https://book.example/event",
+          home_link: "https://book.example/alpha",
+          away_link: "https://book.example/beta",
+        },
+      },
+    ];
+    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
+
+    expect(screen.getByRole("link", { name: "2026-10-30" }).getAttribute("href")).toBe("https://book.example/event");
+    expect(screen.getByRole("link", { name: "+130" }).getAttribute("href")).toBe("https://book.example/beta");
+    expect(screen.getByRole("link", { name: "-150" }).getAttribute("href")).toBe("https://book.example/alpha");
+    expect(screen.getByRole("link", { name: "2026-10-30" }).classList.contains("odds-link")).toBe(true);
+  });
+
+  it("renders no links when the odds have no bookmaker links", () => {
+    const upcoming = [
+      {
+        id: 5,
+        date: "2026-10-30",
+        homeTeam: "Alpha",
+        awayTeam: "Beta",
+        homeScore: null,
+        awayScore: null,
+        h2h: { home: -150, away: 130 },
+      },
+    ];
+    render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={new Map()} />);
+
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+  });
+
   it("flags an upcoming row green when the predicted winner is a positive-priced underdog", () => {
     const upcoming = [
       { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },

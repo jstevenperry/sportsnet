@@ -829,8 +829,28 @@ a {
   text-decoration: none;
 }
 
+.odds-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.odds-link:hover {
+  color: #1e3a8a;
+}
+
 @media (prefers-color-scheme: dark) {
   html {
     color-scheme: dark;
+  }
+
+  .odds-link {
+    color: #93c5fd;
+  }
+
+  .odds-link:hover {
+    color: #bfdbfe;
   }
 }

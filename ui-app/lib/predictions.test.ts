@@ -267,6 +267,49 @@ describe("buildResultsHtml", () => {
     expect(html).not.toContain(">Result<");
   });
 
+  it("shows each team's h2h price next to its network score in matchups", () => {
+    const priced = game({ id: 5, date: "2026-10-30", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [priced] }, scores });
+
+    expect(html).toContain("Miami Heat (+130,");
+    expect(html).toContain("Boston Celtics (-150,");
+  });
+
+  it("shows -- for a missing h2h price", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("(--,");
+    expect(html).not.toContain("N/A");
+  });
+
+  it("labels the matchup header with the H2H and network score format", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+  });
+
+  it("flags the date and matchup of a predicted upset green, but not the winner", () => {
+    const upset = game({ id: 6, date: "2026-10-30", homeScore: null, awayScore: null, h2h: { home: 150, away: -170 } });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [upset] }, scores });
+
+    const green = html.match(/<td style="background-color:#bbf7d0;color:#14532d;/g) ?? [];
+    expect(green).toHaveLength(2);
+    expect(html).not.toMatch(/<td[^>]*#bfdbfe/);
+  });
+
+  it("adds ROAD WIN and UPSET pills to the upcoming table header", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain(">ROAD WIN<");
+    expect(html).toContain(">UPSET<");
+  });
+
+  it("uses the view's header colors for table headers", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("background-color:#6b7280;color:#fff");
+  });
+
   it("includes the generation date and time", () => {
     const generatedAt = new Date("2026-12-20T17:04:00Z");
     const html = buildResultsHtml({ sport: "NBA", schedule, scores, generatedAt });

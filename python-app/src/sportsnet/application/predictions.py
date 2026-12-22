@@ -17,7 +17,7 @@ ODDS_MARKET = "h2h"
 # Balldontlie game dates are Eastern, while The Odds API commence_time is UTC.
 GAME_TIME_ZONE = ZoneInfo("America/New_York")
 
-H2hPrices = dict[tuple[date, str, str], dict[str, int]]
+H2hPrices = dict[tuple[date, str, str], dict[str, object]]
 
 
 def _identity(name: str) -> str:
@@ -66,7 +66,7 @@ def load_h2h(
 
 def _h2h_entry(
     event: object, canonical_team: Callable[[str], str]
-) -> tuple[tuple[date, str, str], dict[str, int]] | None:
+) -> tuple[tuple[date, str, str], dict[str, object]] | None:
     if not isinstance(event, Mapping):
         return None
     home_name = event.get("home_team")
@@ -86,7 +86,7 @@ def _h2h_entry(
 
 def _h2h_prices(
     event: Mapping[str, object], home: str, away: str
-) -> dict[str, int] | None:
+) -> dict[str, object] | None:
     for bookmaker in event.get("bookmakers") or []:
         if not isinstance(bookmaker, Mapping) or bookmaker.get("key") != ODDS_BOOKMAKER:
             continue
@@ -101,8 +101,24 @@ def _h2h_prices(
             home_price = by_name.get(home)
             away_price = by_name.get(away)
             if isinstance(home_price, int) and isinstance(away_price, int):
-                return {"home": home_price, "away": away_price}
+                prices = {"home": home_price, "away": away_price}
+                _add_link(prices, "event_link", bookmaker.get("link"))
+                _add_link(prices, "home_link", _outcome_link(market, home))
+                _add_link(prices, "away_link", _outcome_link(market, away))
+                return prices
     return None
+
+
+def _outcome_link(market: Mapping[str, object], name: str) -> object:
+    for outcome in market.get("outcomes") or []:
+        if isinstance(outcome, Mapping) and outcome.get("name") == name:
+            return outcome.get("link")
+    return None
+
+
+def _add_link(prices: dict[str, object], key: str, link: object) -> None:
+    if isinstance(link, str) and link:
+        prices[key] = link
 
 
 def load_schedule(
@@ -188,7 +204,10 @@ def _season_games(directory: Path) -> list[dict]:
 
 
 def _day(game: Mapping[str, object]) -> date:
-    return date.fromisoformat(str(game["date"])[:10])
+    value = str(game["date"])
+    if len(value) == 10:
+        return date.fromisoformat(value)
+    return datetime.fromisoformat(value).astimezone(GAME_TIME_ZONE).date()
 
 
 def _row(
@@ -207,8 +226,16 @@ def _row(
         "awayTeam": away,
         "homeScore": game["home_team_score"] if final else None,
         "awayScore": game["visitor_team_score"] if final else None,
-        "h2h": h2h.get((day, home, away)),
+        "h2h": _match_h2h(h2h, day, home, away),
     }
+
+
+def _match_h2h(h2h: H2hPrices, day: date, home: str, away: str) -> dict | None:
+    for offset in (0, -1, 1):
+        match = h2h.get((day + timedelta(days=offset), home, away))
+        if match is not None:
+            return match
+    return None
 
 
 def _team_name(game: Mapping[str, object], key: str) -> str:

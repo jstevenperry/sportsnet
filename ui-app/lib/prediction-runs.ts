@@ -22,7 +22,7 @@ export interface RunState {
 }
 
 export interface PredictionApi {
-  findFreeSportsnetPort: typeof findFreeSportsnetPort;
+  findFreeSportsnetPort: (scan: Omit<ScanOptions, "fetchImpl">, reserved: Set<number>) => Promise<number | null>;
   fetchSchedule: typeof fetchSchedule;
   startRun: typeof startRun;
   parseRankingCsv: typeof parseRankingCsv;
@@ -47,6 +47,8 @@ const IDLE: RunState = {
 const defaultApi: PredictionApi = { findFreeSportsnetPort, fetchSchedule, startRun, parseRankingCsv };
 const states = new Map<string, RunState>();
 const listeners = new Set<() => void>();
+// Ports claimed by in-progress runs. A run's process only shows RUNNING on the server after its simulation starts, so this covers the gap.
+const reservedPorts = new Set<number>();
 
 export function getRunState(sport: string): RunState {
   return states.get(sport) ?? IDLE;
@@ -87,8 +89,9 @@ export async function runPrediction(
     lookbackInput: input.lookbackInput,
     startedAt: Date.now(),
   });
+  let port: number | null = null;
   try {
-    const port = await api.findFreeSportsnetPort(input.scan);
+    port = await api.findFreeSportsnetPort(input.scan, reservedPorts);
     if (port === null) {
       update(sport, { phase: "error", error: NO_FREE_PROCESS_MESSAGE });
       return;
@@ -125,5 +128,7 @@ export async function runPrediction(
     });
   } catch (caught) {
     update(sport, { phase: "error", error: caught instanceof Error ? caught.message : "Prediction failed." });
+  } finally {
+    if (port !== null) reservedPorts.delete(port);
   }
 }

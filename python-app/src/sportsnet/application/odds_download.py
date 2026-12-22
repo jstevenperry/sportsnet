@@ -25,6 +25,8 @@ ODDS_REQUEST_PARAMS = {
     "bookmakers": "draftkings",
     "oddsFormat": "american",
     "dateFormat": "iso",
+    "includeLinks": "true",
+    "includeSids": "true",
 }
 NO_ODDS_AVAILABLE = "NO ODDS AVAILABLE"
 CENTRAL_TIME = ZoneInfo("America/Chicago")
@@ -111,22 +113,30 @@ class OddsDownloadService:
             return Outcome.FAILED, f"NO ODDS SPORT KEY FOR {code}"
 
         path = self._odds_path(code)
+        _, events = self._get(f"/v4/sports/{odds_key}/odds", dict(ODDS_REQUEST_PARAMS))
         if path.exists():
-            return (
-                Outcome.COMPLETED,
-                f"Odds file already exists: {path.name}. The Odds API was not called.",
-            )
-
-        body, events = self._get(
-            f"/v4/sports/{odds_key}/odds", dict(ODDS_REQUEST_PARAMS)
-        )
+            current = _latest_update(_parse_list(path.read_bytes(), path.name))
+            incoming = _latest_update(events)
+            if current is not None and (incoming is None or incoming <= current):
+                return Outcome.COMPLETED, (
+                    f"Kept existing odds file {path.name}; the response is not newer."
+                )
+            self._archive(path)
         if not events:
-            _write_atomic(path, b"[]")
+            _write_atomic(path, _pretty(events))
             return Outcome.COMPLETED, NO_ODDS_AVAILABLE
-        _write_atomic(path, body)
+        _write_atomic(path, _pretty(events))
         return (
             Outcome.COMPLETED,
             f"Finished. {len(events)} events written to {path.name}.",
+        )
+
+    def _archive(self, path: Path) -> None:
+        archive_dir = path.parent / "archive"
+        archive_dir.mkdir(exist_ok=True)
+        stamp = datetime.now(CENTRAL_TIME).strftime("%H%M%S")
+        (archive_dir / f"{path.stem}_{stamp}{path.suffix}").write_bytes(
+            path.read_bytes()
         )
 
     def _sport_keys(self) -> set[str]:
@@ -134,8 +144,8 @@ class OddsDownloadService:
         if path.exists():
             sports = _parse_list(path.read_bytes(), path.name)
         else:
-            body, sports = self._get("/v4/sports/", {})
-            _write_atomic(path, body)
+            _, sports = self._get("/v4/sports/", {})
+            _write_atomic(path, _pretty(sports))
         return {str(entry.get("key")) for entry in sports if isinstance(entry, dict)}
 
     def _odds_path(self, code: str) -> Path:
@@ -160,6 +170,10 @@ class OddsDownloadService:
         return response.content, _parse_list(response.content, path)
 
 
+def _pretty(parsed: list[Any]) -> bytes:
+    return (json.dumps(parsed, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def _parse_list(raw: bytes, source: str) -> list[Any]:
     try:
         parsed = json.loads(raw)
@@ -168,6 +182,23 @@ def _parse_list(raw: bytes, source: str) -> list[Any]:
     if not isinstance(parsed, list):
         raise OddsApiError(f"{source} is not a JSON list")
     return parsed
+
+
+def _latest_update(node: Any) -> datetime | None:
+    """Return the newest last_update at any depth, or None when there is none."""
+    latest: datetime | None = None
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            value = current.get("last_update")
+            if isinstance(value, str):
+                stamp = datetime.fromisoformat(value)
+                latest = stamp if latest is None or stamp > latest else latest
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+    return latest
 
 
 def _write_atomic(path: Path, content: bytes) -> None:

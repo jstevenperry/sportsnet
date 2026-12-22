@@ -14,6 +14,7 @@ from sportsnet.sports.mlb.csv_repository import (
     load_mlb_participants,
     load_mlb_season,
 )
+from sportsnet.sports.nba.csv_repository import canonicalize_team as canonicalize_nba_team
 from sportsnet.sports.ncaabb.csv_repository import (
     load_aliases,
     load_ncaabb_participants,
@@ -363,6 +364,12 @@ def test_mlb_merge_uses_errors_column_and_synthetic_alias(tmp_path: Path) -> Non
 def test_mlb_athletics_alias_resolves_to_oakland_athletics() -> None:
     assert canonicalize_team("Athletics") == "Oakland Athletics"
     assert canonicalize_team("Oakland Athletics") == "Oakland Athletics"
+
+
+def test_nba_defunct_franchises_resolve_to_current_franchise_names() -> None:
+    assert canonicalize_nba_team("Seattle SuperSonics") == "Oklahoma City Thunder"
+    assert canonicalize_nba_team("Vancouver Grizzlies") == "Memphis Grizzlies"
+    assert canonicalize_nba_team("Boston Celtics") == "Boston Celtics"
 
 
 def test_mlb_blank_statistics_become_zero_in_every_input_file(tmp_path: Path) -> None:

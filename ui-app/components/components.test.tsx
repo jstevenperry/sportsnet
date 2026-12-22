@@ -129,6 +129,23 @@ describe("RunTable", () => {
     expect(screen.getByText("3 / 10")).toBeTruthy();
   });
 
+  it("does not show the ACTIVITY field for an odds download run", () => {
+    render(<RunTable runs={[run({ runType: "ODDS_DOWNLOAD", sport: "NBA", activity: null })]} />);
+
+    expect(screen.queryByText("Activity")).toBeNull();
+  });
+
+  it("shows the result text under Messages for an odds download run", () => {
+    render(
+      <RunTable
+        runs={[run({ runType: "ODDS_DOWNLOAD", sport: "NBA", activity: null, result: "Odds file already exists: TheOddsAPI_20261222.json." })]}
+      />,
+    );
+
+    expect(screen.getByText("Messages")).toBeTruthy();
+    expect(screen.getByText("Odds file already exists: TheOddsAPI_20261222.json.")).toBeTruthy();
+  });
+
   it("shows N/A when progress is null", () => {
     render(<RunTable runs={[run({ progress: null })]} />);
 

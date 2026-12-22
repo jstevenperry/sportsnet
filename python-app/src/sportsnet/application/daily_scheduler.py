@@ -58,7 +58,8 @@ class DailyJob:
 
     ``run`` returns True when the job is done for the day. It returns False to
     retry in 15 minutes. An exception counts as done, so a failing job never
-    repeats within the same day.
+    repeats within the same day. A process that starts after ``at`` skips that
+    day's run, so restarts never trigger a job that already missed its slot.
     """
 
     name: str
@@ -67,6 +68,7 @@ class DailyJob:
 
     def __post_init__(self) -> None:
         self._completed_for: date | None = None
+        self._checked_after_start = False
 
     def advance(self, now: datetime) -> datetime:
         """Run the job if it is due, and return the next time it needs attention."""
@@ -74,6 +76,10 @@ class DailyJob:
         if now < slot:
             return slot
         today = now.date()
+        if not self._checked_after_start:
+            self._checked_after_start = True
+            if now > slot:
+                self._completed_for = today
         if self._completed_for != today and self._run_once(now):
             self._completed_for = today
         next_slot = _slot(today + timedelta(days=1), self.at)
@@ -89,11 +95,56 @@ class DailyJob:
             return True
 
 
+@dataclass
+class SlotJob:
+    """A job that runs once at each time in ``slots``, every day.
+
+    A slot that is missed while the process is down is skipped, and a failed run is
+    not retried; the next slot is the next attempt. A process that starts after a
+    slot skips that slot.
+    """
+
+    name: str
+    slots: tuple[time, ...]
+    run: Callable[[datetime], bool]
+
+    def __post_init__(self) -> None:
+        self._done: set[datetime] = set()
+        self._checked_after_start = False
+
+    @property
+    def at(self) -> time:
+        return self.slots[0]
+
+    def advance(self, now: datetime) -> datetime:
+        """Run each due slot once, and return the next time it needs attention."""
+        today = now.date()
+        slots = [_slot(today, at) for at in self.slots]
+        self._done = {slot for slot in self._done if slot.date() == today}
+        if not self._checked_after_start:
+            self._checked_after_start = True
+            self._done.update(slot for slot in slots if slot < now)
+        for slot in slots:
+            if slot <= now and slot not in self._done:
+                self._done.add(slot)
+                self._run_once(now)
+        upcoming = [slot for slot in slots if slot > now and slot not in self._done]
+        if upcoming:
+            return min(upcoming)
+        return _slot(today + timedelta(days=1), self.slots[0])
+
+    def _run_once(self, now: datetime) -> None:
+        try:
+            self.run(now)
+        except Exception as error:
+            logger.error("scheduled job %s failed: %s", self.name, error)
+
+
 class DailyScheduler:
     def __init__(
         self,
         *,
-        jobs: Sequence[DailyJob],
+        jobs: Sequence[DailyJob | SlotJob],
         lock: SchedulerLock,
         clock: Callable[[], datetime] = lambda: datetime.now(CENTRAL_TIME),
     ) -> None:

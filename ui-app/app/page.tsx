@@ -55,11 +55,11 @@ export default function Home() {
           priority
         />
         <h1>SportsNet Control</h1>
-        <Image
+        {/* Plain img: the banner is intentionally stretched by CSS, which next/image flags. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
           src="/SportsNeurdBanner.png"
           alt="SportsNeurd banner"
-          width={1103}
-          height={323}
           className="brand-banner"
         />
       </div>

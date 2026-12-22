@@ -147,6 +147,50 @@ describe("prediction runs", () => {
     expect(getRunState("NFL").startedAt).toBe(startedAt);
   });
 
+  it("runs two concurrent predictions on different processes", async () => {
+    const gate = deferred<{ ok: true; status: number; contentType: string | null; text: string }>();
+    const ports: number[] = [];
+    const api = fakeApi({
+      findFreeSportsnetPort: async (_scan, reserved = new Set<number>()) => {
+        const port = [8287, 8288].find((candidate) => !reserved.has(candidate)) ?? null;
+        if (port !== null) reserved.add(port);
+        return port;
+      },
+      startRun: async (request) => {
+        ports.push(request.port);
+        return gate.promise;
+      },
+    });
+
+    const first = runPrediction("NFL", input, api);
+    const second = runPrediction("NBA", input, api);
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    gate.resolve({ ok: true, status: 200, contentType: "text/csv", text: "csv" });
+    await Promise.all([first, second]);
+
+    expect([...ports].sort()).toEqual([8287, 8288]);
+  });
+
+  it("releases a process when its prediction finishes", async () => {
+    const ports: number[] = [];
+    const api = fakeApi({
+      findFreeSportsnetPort: async (_scan, reserved = new Set<number>()) => {
+        const port = [8287, 8288].find((candidate) => !reserved.has(candidate)) ?? null;
+        if (port !== null) reserved.add(port);
+        return port;
+      },
+      startRun: async (request) => {
+        ports.push(request.port);
+        return { ok: true, status: 200, contentType: "text/csv", text: "csv" };
+      },
+    });
+
+    await runPrediction("NFL", input, api);
+    await runPrediction("NBA", input, api);
+
+    expect(ports).toEqual([8287, 8287]);
+  });
+
   it("ignores a second start for the same sport while a run is in progress", async () => {
     let starts = 0;
     const simulation = deferred<{ ok: true; status: number; contentType: string | null; text: string }>();

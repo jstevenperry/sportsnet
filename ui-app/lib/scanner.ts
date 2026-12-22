@@ -26,15 +26,24 @@ export async function scanPorts({
   return results.filter((result): result is Responder => result !== null);
 }
 
-/** Returns the lowest SportsNet port with no running run, or null when none is free. */
-export async function findFreeSportsnetPort(options: ScanOptions): Promise<number | null> {
+/**
+ * Returns the lowest SportsNet port with no running run and not in `reserved`, or null when none is free.
+ * The chosen port is added to `reserved` before this function returns, so a concurrent caller cannot pick it.
+ */
+export async function findFreeSportsnetPort(
+  options: ScanOptions,
+  reserved: Set<number> = new Set(),
+): Promise<number | null> {
   const responders = await scanPorts(options);
   const free = responders.find(
     (responder) =>
       responder.kind === "sportsnet" &&
+      !reserved.has(responder.port) &&
       responder.status.runs.every((run) => run.state !== "RUNNING"),
   );
-  return free?.port ?? null;
+  if (!free) return null;
+  reserved.add(free.port);
+  return free.port;
 }
 
 export interface PollingOptions {

@@ -145,6 +145,65 @@ def test_missing_odds_folder_gives_no_prices(data_root: Path) -> None:
     assert load_h2h(data_root / "odds", lambda name: name) == {}
 
 
+def test_bookmaker_and_outcome_links_are_kept_when_present(data_root: Path) -> None:
+    event = _odds_event(
+        "2026-10-26T00:30:00Z", "Boston Celtics", "Miami Heat", -124, 104
+    )
+    event["bookmakers"][0]["link"] = "https://sportsbook.example/event"
+    outcomes = event["bookmakers"][0]["markets"][0]["outcomes"]
+    for outcome in outcomes:
+        if outcome["name"] == "Boston Celtics":
+            outcome["link"] = "https://sportsbook.example/bos"
+    _write_odds(data_root, "20261025", [event])
+
+    h2h = load_h2h(data_root / "odds", lambda name: name)
+
+    assert h2h[(date(2026, 10, 25), "Boston Celtics", "Miami Heat")] == {
+        "home": -124,
+        "away": 104,
+        "event_link": "https://sportsbook.example/event",
+        "home_link": "https://sportsbook.example/bos",
+    }
+
+
+def test_utc_game_timestamp_matches_odds_on_the_eastern_date(data_root: Path) -> None:
+    _write_season(
+        data_root,
+        2026,
+        {
+            "BOS": [
+                _game(
+                    5,
+                    "2026-10-26T00:30:00.000Z",
+                    "Boston Celtics",
+                    "Miami Heat",
+                    status="scheduled",
+                )
+            ]
+        },
+    )
+    _write_odds(
+        data_root,
+        "20261025",
+        [
+            _odds_event(
+                "2026-10-26T00:30:00Z", "Boston Celtics", "Miami Heat", -124, 104
+            )
+        ],
+    )
+
+    schedule = load_schedule(
+        data_root,
+        date(2026, 10, 26),
+        1,
+        lambda name: name,
+        load_h2h(data_root / "odds", lambda name: name),
+    )
+
+    assert schedule["upcoming"][0]["date"] == "2026-10-25"
+    assert schedule["upcoming"][0]["h2h"] == {"home": -124, "away": 104}
+
+
 def test_schedule_rows_carry_h2h_or_none(data_root: Path) -> None:
     _season_2026(data_root)
     h2h = {
@@ -300,3 +359,99 @@ def test_data_date_check_is_skipped_after_season_end(data_root: Path) -> None:
     schedule = load_schedule(data_root, date(2027, 5, 2), 193)
 
     assert all(game["invalid"] is False for game in schedule["recent"])
+
+
+def test_odds_match_a_game_whose_schedule_date_is_one_day_off(data_root: Path) -> None:
+    _write_season(
+        data_root,
+        2026,
+        {
+            "LAC": [
+                _game(
+                    5,
+                    "2026-10-26T00:30:00.000Z",
+                    "Los Angeles Chargers",
+                    "Kansas City Chiefs",
+                    status="final",
+                ),
+                _game(
+                    6,
+                    "2027-01-03T05:00:00.000Z",
+                    "Los Angeles Chargers",
+                    "Kansas City Chiefs",
+                    status="scheduled",
+                ),
+            ]
+        },
+    )
+    _write_odds(
+        data_root,
+        "20261222",
+        [
+            _odds_event(
+                "2027-01-03T01:00:00Z",
+                "Los Angeles Chargers",
+                "Kansas City Chiefs",
+                -150,
+                130,
+            )
+        ],
+    )
+
+    schedule = load_schedule(
+        data_root,
+        date(2027, 1, 2),
+        1,
+        lambda name: name,
+        load_h2h(data_root / "odds", lambda name: name),
+    )
+
+    assert schedule["upcoming"][0]["h2h"] == {"home": -150, "away": 130}
+
+
+def test_odds_more_than_one_day_from_the_game_do_not_match(data_root: Path) -> None:
+    _write_season(
+        data_root,
+        2026,
+        {
+            "LAC": [
+                _game(
+                    5,
+                    "2026-10-26T00:30:00.000Z",
+                    "Los Angeles Chargers",
+                    "Kansas City Chiefs",
+                    status="final",
+                ),
+                _game(
+                    6,
+                    "2027-01-03T05:00:00.000Z",
+                    "Los Angeles Chargers",
+                    "Kansas City Chiefs",
+                    status="scheduled",
+                ),
+            ]
+        },
+    )
+    _write_odds(
+        data_root,
+        "20261222",
+        [
+            _odds_event(
+                "2026-12-31T01:00:00Z",
+                "Los Angeles Chargers",
+                "Kansas City Chiefs",
+                -150,
+                130,
+            )
+        ],
+    )
+
+    schedule = load_schedule(
+        data_root,
+        date(2027, 1, 2),
+        1,
+        lambda name: name,
+        load_h2h(data_root / "odds", lambda name: name),
+    )
+
+    assert schedule["upcoming"][0]["h2h"] is None

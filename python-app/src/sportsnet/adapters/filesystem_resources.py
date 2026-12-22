@@ -201,7 +201,7 @@ class FilesystemDatasetProvider:
         available: list[int] = []
         candidates = (
             self._data_folder_years(root)
-            if sport_name == "nfl"
+            if sport_name in ("nba", "nfl")
             else schema.training_years
         )
         for year in candidates:

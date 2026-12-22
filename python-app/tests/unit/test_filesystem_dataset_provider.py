@@ -7,6 +7,7 @@ from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
 from sportsnet.domain.errors import ValidationError
 from sportsnet.domain.models import SeasonData, TournamentParticipant
 from sportsnet.sports.mlb.module import MLB
+from sportsnet.sports.nba.module import NBA
 from sportsnet.sports.ncaabb.module import NCAABB
 from sportsnet.sports.nfl.module import NFL
 from sportsnet.sports.registry import SportRegistry
@@ -44,6 +45,25 @@ def test_nfl_training_years_come_from_data_folders_without_a_fixed_cap(
     provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NFL,)))
     provider.build = lambda sport, years: None
     assert provider.available_training_years("NFL") == (2009, 2024, 2030)
+
+
+def test_nba_training_years_come_from_data_folders_including_pre_2008(
+    tmp_path,
+) -> None:
+    root = tmp_path / "NBA" / "data"
+    complete = (
+        "Team-Stats.csv",
+        "Opponent-Stats.csv",
+        "Advanced-Stats.csv",
+        "Playoff-Participant-ALL.csv",
+    )
+    for year in (2000, 2008, 2025):
+        for filename in complete:
+            _write(root / str(year) / filename, [["header"], ["row"]])
+    _write(root / "2026" / "Team-Stats.csv", [["header"], ["row"]])
+    provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NBA,)))
+    provider.build = lambda sport, years: None
+    assert provider.available_training_years("NBA") == (2000, 2008, 2025)
 
 
 def test_training_years_validate_layout_of_available_resources(tmp_path) -> None:

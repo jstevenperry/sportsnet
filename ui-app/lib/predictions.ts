@@ -17,10 +17,14 @@ export interface ScheduleGame {
 export interface H2hPrices {
   home: number;
   away: number;
+  // Bookmaker links from the odds response. Absent when the API did not return them.
+  event_link?: string;
+  home_link?: string;
+  away_link?: string;
 }
 
 // Formats a DraftKings price as American odds, or "--" when unavailable.
-function formatPrice(price: number | undefined): string {
+export function formatPrice(price: number | undefined): string {
   if (price === undefined) return "--";
   return price > 0 ? `+${price}` : `${price}`;
 }
@@ -170,26 +174,30 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
       `<p>Correct predictions: ${correct} of ${valid.length} valid games.</p>`,
     ),
     table(
-      ["Date", "Matchup", "Final Score"],
+      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }]],
       recent.map(({ game }) => {
         const pickTone = recentPickTone(game, scores);
         const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
         const prediction = predict(game, scores);
         return [
           { text: game.date, style: rowStyle },
-          { text: scoredMatchup(game, prediction), style: rowStyle },
+          { text: matchupWithH2h(game, prediction), style: rowStyle },
           { text: `${game.awayScore} - ${game.homeScore}`, style: TONE_STYLES[pickTone] },
         ];
       }),
     ),
     block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Upcoming Predictions</h3>'),
     table(
-      ["Date", "Matchup", "Predicted Winner"],
+      [
+        [{ text: "" }, { text: "" }, { text: "", html: `${pill("ROAD WIN", TONE_STYLES.visitor)} ${pill("UPSET", TONE_STYLES.correct)}` }],
+        [{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Predicted Winner" }],
+      ],
       schedule.upcoming.map((game) => {
         const prediction = predict(game, scores);
+        const upset = isPotentialUpset(game, prediction) ? TONE_STYLES.correct : "";
         return [
-          game.date,
-          scoredMatchup(game, prediction),
+          { text: game.date, style: upset },
+          { text: matchupWithH2h(game, prediction), style: upset },
           { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)] },
         ];
       }),
@@ -208,28 +216,32 @@ const TONE_STYLES: Record<PickTone, string> = {
 
 const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
 
+// Matches the view's table header colors (.prediction-table th in app/globals.css).
+const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
+// Matches the view's section-note text next to the Matchup header.
+const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>`;
 
-// Shows the teams with each team's network score in parentheses, for example "Away (101) at Home (98)".
-export function scoredMatchup(game: ScheduleGame, prediction: Prediction): string {
-  return `${game.awayTeam} (${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${prediction.homeScore ?? "-"})`;
+function pill(label: string, tone: string): string {
+  return `<span style="display:inline-block;white-space:nowrap;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${label}</span>`;
 }
 
 function block(name: string, attributes: string, inner: string): string {
   return `<!-- wp:${name}${attributes} -->\n${inner}\n<!-- /wp:${name} -->`;
 }
 
-type Cell = string | { text: string; style: string };
+type Cell = string | { text: string; style?: string; html?: string };
 
 function cellHtml(tag: "th" | "td", cell: Cell): string {
   const text = typeof cell === "string" ? cell : cell.text;
-  const toneStyle = typeof cell === "string" || cell.style === "" ? "" : `${cell.style};`;
-  const style = tag === "th" ? "text-align:left" : `${toneStyle}${CELL_STYLE}`;
-  return `<${tag} style="${style}">${escapeHtml(text)}</${tag}>`;
+  const style = typeof cell === "string" ? "" : (cell.style ?? "");
+  const inner = typeof cell === "string" || cell.html === undefined ? escapeHtml(text) : cell.html;
+  const cssStyle = tag === "th" ? `text-align:left;${HEADER_STYLE}` : `${style ? `${style};` : ""}${CELL_STYLE}`;
+  return `<${tag} style="${cssStyle}">${inner}</${tag}>`;
 }
 
-function table(headers: string[], rows: Cell[][]): string {
-  const head = `<tr>${headers.map((cell) => cellHtml("th", cell)).join("")}</tr>`;
+function table(headerRows: Cell[][], rows: Cell[][]): string {
+  const head = headerRows.map((row) => `<tr>${row.map((cell) => cellHtml("th", cell)).join("")}</tr>`).join("");
   const body = rows.map((row) => `<tr>${row.map((cell) => cellHtml("td", cell)).join("")}</tr>`).join("");
   return block(
     "table",

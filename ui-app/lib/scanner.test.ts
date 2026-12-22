@@ -67,6 +67,30 @@ describe("findFreeSportsnetPort", () => {
     expect(port).toBe(8288);
   });
 
+  it("skips reserved ports and reserves the port it returns", async () => {
+    const fetchImpl = routeFetch({
+      "http://localhost:8287/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+      "http://localhost:8288/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+    });
+    const reserved = new Set([8287]);
+
+    const port = await findFreeSportsnetPort(
+      {
+        baseUrl: "http://localhost",
+        portStart: 8287,
+        portEnd: 8288,
+        timeoutMs: 500,
+        fetchImpl,
+      },
+      reserved,
+    );
+
+    expect(port).toBe(8288);
+    expect(reserved.has(8288)).toBe(true);
+  });
+
   it("returns null when every SportsNet process is busy and the other ports are not SportsNet", async () => {
     const fetchImpl = routeFetch({
       "http://localhost:8287/status": async () =>

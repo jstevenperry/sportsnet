@@ -47,7 +47,6 @@ class _SportRules:
     game_fields: tuple[tuple[str, type], ...]
     side_keys: tuple[str, str]
     period_names: tuple[str, ...]
-    active_team_ids: frozenset[int] | None = None
     page_size: int | None = None
 
 
@@ -62,27 +61,12 @@ _NBA_RULES = _SportRules(
     game_fields=(),
     side_keys=("home", "visitor"),
     period_names=("q1", "q2", "q3", "q4", "ot1", "ot2", "ot3"),
-    active_team_ids=frozenset(range(1, 31)),
     page_size=100,
 )
 
 
 def _rules_for(sport: str) -> _SportRules:
     return _NBA_RULES if sport.upper() == "NBA" else _NFL_RULES
-
-
-def _filter_active_teams(body: dict[str, Any], rules: _SportRules) -> dict[str, Any]:
-    data = body.get("data")
-    if rules.active_team_ids is None or not isinstance(data, list):
-        return body
-    kept = [
-        item
-        for item in data
-        if isinstance(item, dict)
-        and isinstance(item.get("id"), int)
-        and item["id"] in rules.active_team_ids
-    ]
-    return {**body, "data": kept}
 
 
 class MissingApiTokenError(SportsnetError):
@@ -365,13 +349,8 @@ class DownloadService:
             raise _StopRun(f"teams request failed after retries: {job.last_error}")
         rules = _rules_for(job.sport)
         teams_body = _parse_json(teams_response, None)
-        filtered_body = _filter_active_teams(teams_body, rules)
-        teams = _validate_teams(filtered_body, rules)
-        teams_content = (
-            teams_response.content
-            if filtered_body is teams_body
-            else json.dumps(filtered_body).encode()
-        )
+        teams = _validate_teams(teams_body, rules)
+        teams_content = teams_response.content
         with job._lock:
             job.progress_total = len(teams) * len(job.seasons)
         logger.info(
@@ -381,22 +360,10 @@ class DownloadService:
         )
 
         teams_path = sport_data_dir / "teams.json"
-        if teams_path.exists():
-            existing = teams_path.read_bytes()
-            differences = _teams_differences(existing, teams_content)
-            if differences:
-                archived = sport_data_dir / f"teams.json.{self._today():%Y%m%d}"
-                _write_atomic(archived, existing)
-                raise _StopRun(
-                    f"teams data differs from existing {teams_path} "
-                    f"(copy saved to {archived}): " + "; ".join(differences)
-                )
-            logger.info("teams data matches existing %s; file unchanged", teams_path)
-        else:
-            _write_atomic(teams_path, teams_content)
-            with job._lock:
-                job.files_written += 1
-            logger.info("wrote file %s", teams_path)
+        _write_atomic(teams_path, teams_content)
+        with job._lock:
+            job.files_written += 1
+        logger.info("wrote file %s", teams_path)
 
         for season in job.seasons:
             self._download_season(job, client, season, teams)
@@ -671,7 +638,6 @@ def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int,
     if not isinstance(data, list) or not data:
         raise _ValidationFailure(None, "data_array", "data must be a non-empty array")
     seen_ids: set[int] = set()
-    seen_abbreviations: set[str] = set()
     teams: list[tuple[int, str]] = []
     for index, item in enumerate(data):
         if not isinstance(item, dict):
@@ -689,12 +655,7 @@ def _validate_teams(body: dict[str, Any], rules: _SportRules) -> list[tuple[int,
             raise _ValidationFailure(
                 abbreviation, "unique_id", f"duplicate id {team_id}"
             )
-        if abbreviation in seen_abbreviations:
-            raise _ValidationFailure(
-                abbreviation, "unique_abbreviation", "duplicate abbreviation"
-            )
         seen_ids.add(team_id)
-        seen_abbreviations.add(abbreviation)
         teams.append((team_id, abbreviation))
     return teams
 
@@ -763,46 +724,6 @@ def _validate_games(
                 "team_participant",
                 "requested team is not home_team or visitor_team",
             )
-
-
-def _teams_differences(existing: bytes, current: bytes) -> list[str]:
-    """Describe how the team list in the existing file differs from the response.
-
-    Only the "data" team entries are compared. Top-level keys such as "meta"
-    are ignored because the provider may change them.
-    """
-    try:
-        old_payload = json.loads(existing)
-    except ValueError as error:
-        return [f"existing file is not valid JSON ({error})"]
-    new_payload = json.loads(current)
-
-    old_teams = _teams_by_id(old_payload)
-    new_teams = _teams_by_id(new_payload)
-    details: list[str] = []
-    for team_id in sorted(old_teams.keys() - new_teams.keys()):
-        details.append(f"team {team_id} only in existing file")
-    for team_id in sorted(new_teams.keys() - old_teams.keys()):
-        details.append(f"team {team_id} only in current response")
-    for team_id in sorted(old_teams.keys() & new_teams.keys()):
-        old_team, new_team = old_teams[team_id], new_teams[team_id]
-        for key in sorted(old_team.keys() | new_team.keys()):
-            if old_team.get(key) != new_team.get(key):
-                details.append(
-                    f"team {team_id} {key}: "
-                    f"{old_team.get(key)!r} -> {new_team.get(key)!r}"
-                )
-    return details
-
-
-def _teams_by_id(payload: Any) -> dict[str, dict[str, Any]]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-        return {}
-    return {
-        json.dumps(item.get("id")): item
-        for item in payload["data"]
-        if isinstance(item, dict)
-    }
 
 
 def _write_atomic(path: Path, content: bytes) -> None:
