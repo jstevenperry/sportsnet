@@ -2,8 +2,8 @@ import socket
 
 import pytest
 
-from sportsnet.config import AppSettings
-from sportsnet.ports import NoFreePortError, bind_first_free_port
+from sportsneurd.config import AppSettings
+from sportsneurd.ports import NoFreePortError, bind_first_free_port
 
 
 def _occupy(port: int) -> socket.socket:
@@ -90,8 +90,8 @@ def test_port_settings_default_to_scan_range() -> None:
 
 
 def test_port_settings_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPORTSNET_PORT_START", "9000")
-    monkeypatch.setenv("SPORTSNET_PORT_END", "9010")
+    monkeypatch.setenv("SPORTSNEURD_PORT_START", "9000")
+    monkeypatch.setenv("SPORTSNEURD_PORT_END", "9010")
     settings = AppSettings(_env_file=None)
     assert (settings.port_start, settings.port_end) == (9000, 9010)
 

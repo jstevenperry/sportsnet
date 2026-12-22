@@ -1,7 +1,7 @@
 import { fetchSchedule } from "@/lib/predictions-client";
 import { type PredictionSchedule } from "@/lib/predictions";
 import { parseRankingCsv, type ParsedRanking } from "@/lib/ranking-table";
-import { findFreeSportsnetPort, type ScanOptions } from "@/lib/scanner";
+import { findFreeSportsneurdPort, type ScanOptions } from "@/lib/scanner";
 import { startRun, type RunResult } from "@/lib/run-client";
 
 // Run state lives outside React so a run keeps going, and keeps its result, when its view unmounts.
@@ -22,7 +22,7 @@ export interface RunState {
 }
 
 export interface PredictionApi {
-  findFreeSportsnetPort: (scan: Omit<ScanOptions, "fetchImpl">, reserved: Set<number>) => Promise<number | null>;
+  findFreeSportsneurdPort: (scan: Omit<ScanOptions, "fetchImpl">, reserved: Set<number>) => Promise<number | null>;
   fetchSchedule: typeof fetchSchedule;
   startRun: typeof startRun;
   parseRankingCsv: typeof parseRankingCsv;
@@ -44,7 +44,7 @@ const IDLE: RunState = {
   networksUsed: null,
   elapsedMillis: null,
 };
-const defaultApi: PredictionApi = { findFreeSportsnetPort, fetchSchedule, startRun, parseRankingCsv };
+const defaultApi: PredictionApi = { findFreeSportsneurdPort, fetchSchedule, startRun, parseRankingCsv };
 const states = new Map<string, RunState>();
 const listeners = new Set<() => void>();
 // Ports claimed by in-progress runs. A run's process only shows RUNNING on the server after its simulation starts, so this covers the gap.
@@ -70,7 +70,7 @@ function update(sport: string, patch: Partial<RunState>): void {
   listeners.forEach((listener) => listener());
 }
 
-// Starts a run for one sport on the lowest free SportsNet process. A second start while a run is in progress is ignored.
+// Starts a run for one sport on the lowest free SportsNeurd process. A second start while a run is in progress is ignored.
 export async function runPrediction(
   sport: string,
   input: PredictionRunInput,
@@ -91,7 +91,7 @@ export async function runPrediction(
   });
   let port: number | null = null;
   try {
-    port = await api.findFreeSportsnetPort(input.scan, reservedPorts);
+    port = await api.findFreeSportsneurdPort(input.scan, reservedPorts);
     if (port === null) {
       update(sport, { phase: "error", error: NO_FREE_PROCESS_MESSAGE });
       return;

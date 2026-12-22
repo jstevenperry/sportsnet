@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.ncaabb.csv_repository import canonicalize_team, load_aliases
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.ncaabb.csv_repository import canonicalize_team, load_aliases
 
 
 def test_source_team_can_have_multiple_aliases(tmp_path: Path) -> None:

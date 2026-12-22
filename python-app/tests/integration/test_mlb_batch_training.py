@@ -12,7 +12,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from sportsnet.main import create_application
+from sportsneurd.main import create_application
 
 REQUEST_PATH = Path(__file__).parent / "requests" / "mlb-batch-training.json"
 CLIENT_PATH = Path(__file__).parent / "batch_training_client.py"
@@ -66,8 +66,8 @@ def sample_request() -> dict:
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "resources"
     _create_mlb_data(root)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "2")
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_MAX_BATCH_ITERATIONS", "2")
     with TestClient(create_application()) as test_client:
         yield test_client
 
@@ -216,7 +216,7 @@ def test_batch_client_against_live_server(
 ) -> None:
     root = tmp_path / "resources"
     _create_mlb_data(root)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
     if failure:
         sample_request["yearsToEvaluateNetwork"] = sample_request["yearsToTrainNetwork"]
     request_path = tmp_path / "request.json"

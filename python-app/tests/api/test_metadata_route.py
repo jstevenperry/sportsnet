@@ -3,17 +3,17 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.keras_backend import _ACTIVATIONS, _INITIALIZERS
-from sportsnet.api.sports import (
+from sportsneurd.adapters.keras_backend import _ACTIVATIONS, _INITIALIZERS
+from sportsneurd.api.sports import (
     BatchRequestDto,
     SimulationRequestDto,
     TrainingRequestDto,
 )
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.main import create_app
-from sportsnet.sports.mlb.module import MLB
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.main import create_app
+from sportsneurd.sports.mlb.module import MLB
+from sportsneurd.sports.registry import SportRegistry
 
 FIELD_KEYS = {"name", "alias", "type", "required", "default", "choices"}
 

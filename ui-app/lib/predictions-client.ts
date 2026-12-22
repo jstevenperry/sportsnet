@@ -21,7 +21,7 @@ export async function fetchSchedule({
   try {
     response = await fetchImpl(url, { method: "GET", headers: { Accept: "application/json" } });
   } catch {
-    throw new Error(`Could not reach SportsNet on port ${port}.`);
+    throw new Error(`Could not reach SportsNeurd on port ${port}.`);
   }
   if (!response.ok) {
     throw new Error(await errorMessage(response));

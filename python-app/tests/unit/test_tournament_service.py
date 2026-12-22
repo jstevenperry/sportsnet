@@ -7,18 +7,18 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sportsnet.application.tournament import TournamentService
-from sportsnet.domain.errors import (
+from sportsneurd.application.tournament import TournamentService
+from sportsneurd.domain.errors import (
     NotFoundError,
     RepositoryError,
     SimulationCancelled,
     ValidationError,
 )
-from sportsnet.domain.models import SeasonData
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.nfl.playoff_results import ROUNDS, PlayoffGame
-from sportsnet.sports.registry import SportRegistry
-from sportsnet.status import Outcome, Progress, RunType, StatusService
+from sportsneurd.domain.models import SeasonData
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.nfl.playoff_results import ROUNDS, PlayoffGame
+from sportsneurd.sports.registry import SportRegistry
+from sportsneurd.status import Outcome, Progress, RunType, StatusService
 
 
 class _Data:
@@ -109,7 +109,7 @@ def test_process_pool_matches_sequential_results_and_logs_skips(
         worker_factory=_synthetic_worker_dependencies,
     )
     expected = sequential.run_counted("synthetic", networks)
-    with caplog.at_level("WARNING", logger="sportsnet.application.tournament"):
+    with caplog.at_level("WARNING", logger="sportsneurd.application.tournament"):
         assert pooled.run_counted("synthetic", networks) == expected
     assert expected[1] == 2
     assert "Simulation skipping network broken: invalid artifact" in [
@@ -287,7 +287,7 @@ def test_tournament_logs_one_drop_summary_before_progress(
         return read_manifest(model_id, sport)
 
     monkeypatch.setattr(models, "read_manifest", read_with_errors)
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         service.run(
             "synthetic",
             {
@@ -318,7 +318,7 @@ def test_tournament_logs_zero_drops(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, _, _ = _service(tmp_path)
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         service.run("synthetic", {"networkIds": ["good"], "tournamentYear": 2024})
     assert caplog.records[0].getMessage() == (
         "Simulation 2024: 1 of 1 requested networks are eligible; 0 dropped"
@@ -326,7 +326,7 @@ def test_tournament_logs_zero_drops(
 
 
 def test_format_duration() -> None:
-    from sportsnet.application.tournament import _format_duration
+    from sportsneurd.application.tournament import _format_duration
 
     assert _format_duration(3725.4) == "01:02:05"
     assert _format_duration(-1) == "00:00:00"
@@ -352,7 +352,7 @@ def test_tournament_reports_when_no_networks_are_available(
 ) -> None:
     service, _, models = _service(tmp_path)
     models.years = {"a": {"trainingYears": [2024], "evaluationYears": [2021]}}
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         with pytest.raises(ValidationError, match="no valid networks available"):
             service.run("synthetic", {"networkIds": ["a"], "tournamentYear": 2024})
     assert models.calls == 0
@@ -375,7 +375,7 @@ def test_tournament_still_warns_about_scoring_failures(
         return load(model_id, sport, schema)
 
     monkeypatch.setattr(models, "load", load_with_error)
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         service.run(
             "synthetic", {"networkIds": ["broken", "good"], "tournamentYear": 2024}
         )
@@ -412,7 +412,7 @@ def test_nfl_comparison_logs_only_networks_actually_used(
         return load(model_id, sport, schema)
 
     monkeypatch.setattr(models, "load", load_with_error)
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         _, used = service.run_counted(
             "nfl", {"networkIds": ["broken", "good"], "tournamentYear": 2024}
         )

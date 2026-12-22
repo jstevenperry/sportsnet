@@ -35,8 +35,8 @@ const shareTechMono = Share_Tech_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SportsNet Control",
-  description: "Monitor and start SportsNet runs",
+  title: "SportsNeurd Control",
+  description: "Monitor and start SportsNeurd runs",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -11,7 +11,7 @@ export async function requestShutdown(
       method: "POST",
     });
   } catch {
-    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
   }
   if (response.status === 202) {
     return { ok: true };

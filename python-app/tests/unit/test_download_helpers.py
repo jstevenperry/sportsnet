@@ -5,8 +5,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from sportsnet.adapters.balldontlie import BalldontlieClient, RequestThrottle
-from sportsnet.application.data_download import (
+from sportsneurd.adapters.balldontlie import BalldontlieClient, RequestThrottle
+from sportsneurd.application.data_download import (
     DownloadJob,
     JobState,
     _provider_message,

@@ -2,19 +2,19 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters.keras_backend import KerasBackend
-from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.api.sports import create_sport_router
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.evaluation import EvaluationService
-from sportsnet.application.tournament import TournamentService
-from sportsnet.application.training import TrainingService
-from sportsnet.config import AppSettings
-from sportsnet.domain.datasets import TrainingDataset
-from sportsnet.domain.models import SeasonData
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.adapters.keras_backend import KerasBackend
+from sportsneurd.adapters.model_repository import FilesystemModelRepository
+from sportsneurd.api.sports import create_sport_router
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.application.evaluation import EvaluationService
+from sportsneurd.application.tournament import TournamentService
+from sportsneurd.application.training import TrainingService
+from sportsneurd.config import AppSettings
+from sportsneurd.domain.datasets import TrainingDataset
+from sportsneurd.domain.models import SeasonData
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
 
 
 class _SyntheticData:

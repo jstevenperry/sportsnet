@@ -38,7 +38,7 @@ export interface StatusResponse {
 }
 
 export type Responder =
-  | { kind: "sportsnet"; port: number; status: StatusResponse }
+  | { kind: "sportsneurd"; port: number; status: StatusResponse }
   | { kind: "unknown"; port: number };
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

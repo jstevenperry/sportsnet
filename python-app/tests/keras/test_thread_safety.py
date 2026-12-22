@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sportsnet.adapters.keras_backend import KerasBackend, ModelSpec
+from sportsneurd.adapters.keras_backend import KerasBackend, ModelSpec
 
 pytestmark = pytest.mark.keras
 

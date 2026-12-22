@@ -7,8 +7,8 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.main import create_application
-from sportsnet.sports.nba.csv_repository import (
+from sportsneurd.main import create_application
+from sportsneurd.sports.nba.csv_repository import (
     ADVANCED_STATS_FILE,
     OPPONENT_STATS_FILE,
     PARTICIPANT_FILE,
@@ -101,8 +101,8 @@ def sample_request() -> dict:
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "resources"
     _create_nba_data(root)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_MAX_BATCH_ITERATIONS", "2")
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_MAX_BATCH_ITERATIONS", "2")
     with TestClient(create_application()) as test_client:
         yield test_client
 

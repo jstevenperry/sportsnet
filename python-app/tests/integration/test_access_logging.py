@@ -16,16 +16,16 @@ def test_live_server_access_log_level(tmp_path: Path, level: str | None) -> None
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     env = os.environ.copy()
-    env.pop("SPORTSNET_ACCESS_LOG_LEVEL", None)
-    env["SPORTSNET_RESOURCE_ROOT"] = str(tmp_path / "resources")
+    env.pop("SPORTSNEURD_ACCESS_LOG_LEVEL", None)
+    env["SPORTSNEURD_RESOURCE_ROOT"] = str(tmp_path / "resources")
     if level is not None:
-        env["SPORTSNET_ACCESS_LOG_LEVEL"] = level
+        env["SPORTSNEURD_ACCESS_LOG_LEVEL"] = level
     server = subprocess.Popen(
         [
             sys.executable,
             "-m",
             "uvicorn",
-            "sportsnet.main:create_application",
+            "sportsneurd.main:create_application",
             "--factory",
             "--host",
             "127.0.0.1",

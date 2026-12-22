@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.odds_download import OddsDownloadResult
-from sportsnet.config import AppSettings
-from sportsnet.domain.errors import ValidationError
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
-from sportsnet.status import Outcome
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.application.odds_download import OddsDownloadResult
+from sportsneurd.config import AppSettings
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
+from sportsneurd.status import Outcome
 
 
 class StubOdds:

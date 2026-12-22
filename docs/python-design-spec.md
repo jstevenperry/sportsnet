@@ -2,7 +2,7 @@
 
 ## 1. Purpose, authority, and scope
 
-This document specifies a new Sportsnet application implemented in Python
+This document specifies a new Sportsneurd application implemented in Python
 with Keras as its deep-learning backend. It is an implementation profile for
 the requirements in:
 
@@ -85,7 +85,7 @@ without importing FastAPI, TensorFlow, or storage implementations:
 
 ```text
 pyproject.toml
-src/sportsnet/
+src/sportsneurd/
   __init__.py
   main.py                    # FastAPI construction and lifespan wiring
   api/
@@ -282,8 +282,8 @@ record the setting in the manifest. When explicitly enabled for an NFL
 dataset, add one duplicate row for each label of 3 or greater. Configure
 training and evaluation smoothing independently and record both choices.
 The optional `smoothTrainingData` and `smoothEvaluationData` request booleans
-override `SPORTSNET_SMOOTH_TRAINING_DATA` and
-`SPORTSNET_SMOOTH_EVALUATION_DATA`, respectively; both defaults are false.
+override `SPORTSNEURD_SMOOTH_TRAINING_DATA` and
+`SPORTSNEURD_SMOOTH_EVALUATION_DATA`, respectively; both defaults are false.
 Do not replace smoothing with implicit
 class weighting or another resampling strategy.
 
@@ -613,7 +613,7 @@ invalid identifiers. Missing data MUST produce explicit errors, never a
 fabricated `"NO DATA"` sentinel or empty matrix. A missing file error MUST
 include the full resolved path that was searched.
 
-`SPORTSNET_RESOURCE_ROOT` is the directory that *contains* the sport
+`SPORTSNEURD_RESOURCE_ROOT` is the directory that *contains* the sport
 directories, so files resolve to `<root>/<SPORT>/data/<YEAR>/<file>` and the
 NCAA alias file to `<root>/NCAABB/data/SeasonData-Alias.csv` (`SPORT` is
 `NCAABB`, `MLB`, or `NFL`). NFL season files and participant files use the

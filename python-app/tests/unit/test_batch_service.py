@@ -6,11 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from sportsnet.application.batch import BatchService
-from sportsnet.application.training import TrainingOutcome, TrainingRequest
-from sportsnet.domain.errors import RepositoryError, TrainingCancelled, ValidationError
-from sportsnet.domain.metrics import calculate_metrics
-from sportsnet.status import Outcome, Progress, RunType, StatusService
+from sportsneurd.application.batch import BatchService
+from sportsneurd.application.training import TrainingOutcome, TrainingRequest
+from sportsneurd.domain.errors import (
+    RepositoryError,
+    TrainingCancelled,
+    ValidationError,
+)
+from sportsneurd.domain.metrics import calculate_metrics
+from sportsneurd.status import Outcome, Progress, RunType, StatusService
 
 _METRICS = calculate_metrics([0, 1], [[1, 0], [1, 0]], (0, 1))
 
@@ -148,11 +152,13 @@ def test_batch_generates_and_records_a_seed_per_iteration(
             )
 
     seeds = iter((0, 1_099_511_627_776))
-    monkeypatch.setattr("sportsnet.application.batch.random_seed", lambda: next(seeds))
+    monkeypatch.setattr(
+        "sportsneurd.application.batch.random_seed", lambda: next(seeds)
+    )
     training = Training()
     service = BatchService(training=training)
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run", replace(_request(), seed=None), 2, Event())
     service.shutdown()
     started = [
@@ -230,7 +236,7 @@ def test_failed_iteration_logs_exception_chain_and_batch_context(
 
     service = BatchService(training=_FailingTraining())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-123", _request(), 1, Event())
     service.shutdown()
 
@@ -250,7 +256,7 @@ def test_cancelled_iteration_logs_reason(caplog: pytest.LogCaptureFixture) -> No
 
     service = BatchService(training=_CancelledTraining())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-456", _request(), 1, Event())
     service.shutdown()
 
@@ -289,12 +295,12 @@ def test_batch_logs_iteration_position_and_results(
 
     times = iter((10.0, 11.25, 30.0, 32.5))
     monkeypatch.setattr(
-        "sportsnet.application.batch.time",
+        "sportsneurd.application.batch.time",
         SimpleNamespace(monotonic=lambda: next(times)),
     )
     service = BatchService(training=_Training())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run(
             "run-789",
             replace(
@@ -401,7 +407,7 @@ def test_batch_summary_distinguishes_evaluation_rejection_and_failure(
 
     service = BatchService(training=_Training())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-mixed", _request(), 4, Event())
     service.shutdown()
 
@@ -438,7 +444,7 @@ def test_batch_summary_reports_cancellation(
     if before_start:
         cancellation.set()
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-cancelled", _request(), 3, cancellation)
     service.shutdown()
 
@@ -507,7 +513,7 @@ def test_batch_accuracy_statistics(
 
     service = BatchService(training=Training())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-accuracy", _request(), len(accuracies), Event())
     service.shutdown()
 
@@ -552,7 +558,7 @@ def test_batch_summary_counts_cancellation_between_iterations(
 
     service = BatchService(training=_Training())
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-cancelled", _request(), 3, Event())
     service.shutdown()
 
@@ -600,7 +606,7 @@ def test_batch_total_includes_failed_iterations(
 
     times = iter((10.0, 11.0, 20.0, 22.0))
     monkeypatch.setattr(
-        "sportsnet.application.batch.time",
+        "sportsneurd.application.batch.time",
         SimpleNamespace(monotonic=lambda: next(times)),
     )
     service = BatchService(
@@ -608,7 +614,7 @@ def test_batch_total_includes_failed_iterations(
         continue_on_failure=True,
     )
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-123", _request(), 2, Event())
     service.shutdown()
 
@@ -652,7 +658,7 @@ def test_batch_logs_evaluation_threshold_rejection(
         training=_Training(),
     )
     service._capacity.acquire()
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.batch"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.batch"):
         service._run("run-123", _request(), 1, Event())
     service.shutdown()
     message = next(
@@ -673,7 +679,7 @@ def test_batch_logs_evaluation_threshold_rejection(
 
 
 def test_format_duration_renders_hh_mm_ss() -> None:
-    from sportsnet.application.batch import _format_duration
+    from sportsneurd.application.batch import _format_duration
 
     assert _format_duration(22554.567) == "06:15:55"
     assert _format_duration(3725.4) == "01:02:05"
@@ -682,7 +688,7 @@ def test_format_duration_renders_hh_mm_ss() -> None:
 
 
 def test_estimate_remaining_waits_for_enough_data() -> None:
-    from sportsnet.application.batch import _estimate_remaining
+    from sportsneurd.application.batch import _estimate_remaining
 
     assert _estimate_remaining(completed=1, remaining=99, total_seconds=50) == (
         "not enough data (ETA starts after 10 iterations)"
@@ -693,7 +699,7 @@ def test_estimate_remaining_waits_for_enough_data() -> None:
 
 
 def test_estimate_remaining_uses_average_iteration_time() -> None:
-    from sportsnet.application.batch import _estimate_remaining
+    from sportsneurd.application.batch import _estimate_remaining
 
     # 11 iterations at 100s each -> 90 remaining = 9000s = 02:30:00
     assert (

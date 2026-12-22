@@ -44,6 +44,6 @@ describe("fetchSchedule", () => {
 
     await expect(
       fetchSchedule({ baseUrl: "http://localhost", port: 8001, sport: "nba", lookbackDays: 7, fetchImpl }),
-    ).rejects.toThrow("Could not reach SportsNet on port 8001.");
+    ).rejects.toThrow("Could not reach SportsNeurd on port 8001.");
   });
 });

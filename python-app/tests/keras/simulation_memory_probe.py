@@ -13,14 +13,14 @@ from pathlib import Path
 
 import numpy as np
 
-from sportsnet.adapters.keras_backend import KerasBackend
-from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.application.tournament import TournamentService
-from sportsnet.domain.metrics import ClassificationMetrics
-from sportsnet.domain.models import ModelSpec, SeasonData
-from sportsnet.domain.preprocessing import Preprocessor
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.adapters.keras_backend import KerasBackend
+from sportsneurd.adapters.model_repository import FilesystemModelRepository
+from sportsneurd.application.tournament import TournamentService
+from sportsneurd.domain.metrics import ClassificationMetrics
+from sportsneurd.domain.models import ModelSpec, SeasonData
+from sportsneurd.domain.preprocessing import Preprocessor
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.registry import SportRegistry
 
 WIDTH, CLASSES, TEAMS = 40, 7, 68
 

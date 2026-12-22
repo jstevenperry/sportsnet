@@ -31,7 +31,7 @@ export function PredictionProgress({ port, sport, tournamentYear, startedAt }: P
     let cancelled = false;
     const poll = async () => {
       const responder = await probePort(config.baseUrl, port, config.portTimeoutMs);
-      if (cancelled || responder?.kind !== "sportsnet") return;
+      if (cancelled || responder?.kind !== "sportsneurd") return;
       const running = responder.status.runs.find(
         (candidate) => candidate.runType === "SIMULATION" && candidate.state === "RUNNING",
       );

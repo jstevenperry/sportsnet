@@ -6,14 +6,14 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from sportsnet.application.batch import BatchService
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.application.training import TrainingOutcome
-from sportsnet.config import AppSettings
-from sportsnet.domain.metrics import calculate_metrics
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.batch import BatchService
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.application.training import TrainingOutcome
+from sportsneurd.config import AppSettings
+from sportsneurd.domain.metrics import calculate_metrics
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
 
 
 class _Models:

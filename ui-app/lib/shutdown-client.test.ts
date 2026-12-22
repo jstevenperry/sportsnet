@@ -34,7 +34,7 @@ describe("requestShutdown", () => {
 
     expect(result).toEqual({
       ok: false,
-      message: "Could not reach SportsNet on port 8289.",
+      message: "Could not reach SportsNeurd on port 8289.",
     });
   });
 });

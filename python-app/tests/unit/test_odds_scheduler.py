@@ -3,13 +3,13 @@
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
-from sportsnet.application.odds_download import OddsDownloadResult
-from sportsnet.application.odds_scheduler import (
+from sportsneurd.application.odds_download import OddsDownloadResult
+from sportsneurd.application.odds_scheduler import (
     OddsDownloadRun,
     odds_interval_hours_from_env,
     odds_run_times,
 )
-from sportsnet.status import Outcome
+from sportsneurd.status import Outcome
 
 CENTRAL = ZoneInfo("America/Chicago")
 

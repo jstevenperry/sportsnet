@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("probePort", () => {
-  it("identifies a SportsNet process from a status body with port and runs", async () => {
+  it("identifies a SportsNeurd process from a status body with port and runs", async () => {
     const status = {
       port: 8287,
       runs: [
@@ -40,7 +40,7 @@ describe("probePort", () => {
       "http://localhost:8287/status",
       expect.objectContaining({ method: "GET" }),
     );
-    expect(result).toEqual({ kind: "sportsnet", port: 8287, status });
+    expect(result).toEqual({ kind: "sportsneurd", port: 8287, status });
   });
 
   it("lists a responder with a non-JSON body as unknown", async () => {

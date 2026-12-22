@@ -42,7 +42,7 @@ describe("startOddsDownload", () => {
 
     const result = await startOddsDownload("http://localhost", 8287, "NBA", fetchImpl);
 
-    expect(result).toEqual({ ok: false, message: "Could not reach SportsNet on port 8287." });
+    expect(result).toEqual({ ok: false, message: "Could not reach SportsNeurd on port 8287." });
   });
 });
 

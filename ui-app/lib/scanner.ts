@@ -27,17 +27,17 @@ export async function scanPorts({
 }
 
 /**
- * Returns the lowest SportsNet port with no running run and not in `reserved`, or null when none is free.
+ * Returns the lowest SportsNeurd port with no running run and not in `reserved`, or null when none is free.
  * The chosen port is added to `reserved` before this function returns, so a concurrent caller cannot pick it.
  */
-export async function findFreeSportsnetPort(
+export async function findFreeSportsneurdPort(
   options: ScanOptions,
   reserved: Set<number> = new Set(),
 ): Promise<number | null> {
   const responders = await scanPorts(options);
   const free = responders.find(
     (responder) =>
-      responder.kind === "sportsnet" &&
+      responder.kind === "sportsneurd" &&
       !reserved.has(responder.port) &&
       responder.status.runs.every((run) => run.state !== "RUNNING"),
   );

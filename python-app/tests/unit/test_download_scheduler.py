@@ -4,8 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sportsnet.application.data_download import ActiveDownloadJobError, JobState
-from sportsnet.application.download_scheduler import (
+from sportsneurd.application.data_download import ActiveDownloadJobError, JobState
+from sportsneurd.application.download_scheduler import (
     SeasonDownloadRun,
     latest_season_year,
 )

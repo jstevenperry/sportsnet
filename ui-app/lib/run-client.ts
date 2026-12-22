@@ -58,7 +58,7 @@ export async function startRun({
       ok: false,
       status: null,
       code: null,
-      message: `Could not reach SportsNet on port ${port}.`,
+      message: `Could not reach SportsNeurd on port ${port}.`,
       correlationId: null,
       details: [],
     };

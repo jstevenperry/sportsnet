@@ -1,4 +1,4 @@
-# Sportsnet Python
+# Sportsneurd Python
 
 A FastAPI service that trains neural networks (Keras) on team season statistics
 and uses them to predict how far each team will go in a tournament. It supports
@@ -24,36 +24,36 @@ Run all commands from `python-app/`. Python 3.12 and `uv` are required.
 
 ```sh
 uv sync --frozen --extra dev
-uv run sportsnet
+uv run sportsneurd
 ```
 
-The server binds to the first free port in the range `SPORTSNET_PORT_START` to
-`SPORTSNET_PORT_END` (default `8287`–`8400`) on `127.0.0.1`. The chosen port is
+The server binds to the first free port in the range `SPORTSNEURD_PORT_START` to
+`SPORTSNEURD_PORT_END` (default `8287`–`8400`) on `127.0.0.1`. The chosen port is
 logged at startup. To use a different range, for example:
 
 ```sh
-SPORTSNET_PORT_START=9000 SPORTSNET_PORT_END=9010 uv run sportsnet
+SPORTSNEURD_PORT_START=9000 SPORTSNEURD_PORT_END=9010 uv run sportsneurd
 ```
 
 ## Configuration
 
-Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
+Runtime paths and limits are set with `SPORTSNEURD_` environment variables (or a
 `.env` file).
 
 | Variable | Purpose |
 | --- | --- |
-| `SPORTSNET_PORT_START`, `SPORTSNET_PORT_END` | Inclusive port range the server scans for a free port (defaults `8287` and `8400`; `PORT_END` must be ≥ `PORT_START`). |
-| `SPORTSNET_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
-| `SPORTSNET_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNET_RESOURCE_ROOT>/events.sqlite`). |
+| `SPORTSNEURD_PORT_START`, `SPORTSNEURD_PORT_END` | Inclusive port range the server scans for a free port (defaults `8287` and `8400`; `PORT_END` must be ≥ `PORT_START`). |
+| `SPORTSNEURD_RESOURCE_ROOT` | Root of the season/participant CSV resources and the saved `Networks` directory. |
+| `SPORTSNEURD_EVENT_DATABASE` | Location of the management-event SQLite database (default `<SPORTSNEURD_RESOURCE_ROOT>/events.sqlite`). |
 | `BALLDONTLIE_API_TOKEN` | API token for the balldontlie season-download endpoint. Required only to start a download job; never logged. |
 | `BALLDONTLIE_REQUEST_INTERVAL_SECONDS` | Optional. Seconds between balldontlie requests (default `15`). Raise the value only if your data tier allows fewer requests per minute; lower the value only if your tier allows more. Must be greater than 0. |
-| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. Set it before each backend launch. When set, the backend also downloads odds for the sports in `SPORTSNET_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:00 America/Chicago. |
-| `BALLDONTLIE_API_TOKEN` (scheduled run) | When set, the backend also re-downloads the latest season folder (highest year under `<SPORT>/data`) for the sports in `SPORTSNET_DOWNLOAD_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:30 America/Chicago, one sport at a time. A sport with no season folder is skipped. To advance to a new season, download it once through the UI or API. A job that ends in any state is not repeated that day. A job waits and retries every 15 minutes while another download job is active. |
-| `SPORTSNET_ODDS_SCHEDULE_SPORTS`, `SPORTSNET_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the daily scheduled runs above (JSON list, default `["NBA","NFL"]`). The scheduled jobs run only while a SportsNet backend process is running; on startup, a missing odds day is downloaded at once. Only one process holds the scheduler lock, `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
-| `SPORTSNET_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
-| `SPORTSNET_SMOOTH_TRAINING_DATA`, `SPORTSNET_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
-| `SPORTSNET_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
-| `SPORTSNET_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
+| `SPORTSNEURD_THEODDSAPI_KEY` | API key for The Odds API. Required only for `POST /admin/odds/downloads`; never logged. Set it before each backend launch. When set, the backend also downloads odds for the sports in `SPORTSNEURD_ODDS_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:00 America/Chicago. |
+| `BALLDONTLIE_API_TOKEN` (scheduled run) | When set, the backend also re-downloads the latest season folder (highest year under `<SPORT>/data`) for the sports in `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` (default `["NBA","NFL"]`) every day at 06:30 America/Chicago, one sport at a time. A sport with no season folder is skipped. To advance to a new season, download it once through the UI or API. A job that ends in any state is not repeated that day. A job waits and retries every 15 minutes while another download job is active. |
+| `SPORTSNEURD_ODDS_SCHEDULE_SPORTS`, `SPORTSNEURD_DOWNLOAD_SCHEDULE_SPORTS` | Sports for the daily scheduled runs above (JSON list, default `["NBA","NFL"]`). The scheduled jobs run only while a SportsNeurd backend process is running; on startup, a missing odds day is downloaded at once. Only one process holds the scheduler lock, `resources/.daily_scheduler.lock` (`fcntl`, so macOS and Linux only). |
+| `SPORTSNEURD_MAX_BATCH_ITERATIONS` | Maximum iterations per batch request (default 10,000). |
+| `SPORTSNEURD_SMOOTH_TRAINING_DATA`, `SPORTSNEURD_SMOOTH_EVALUATION_DATA` | Enable smoothing independently for each dataset (both default `false`); the request fields `smoothTrainingData` and `smoothEvaluationData` override these defaults. |
+| `SPORTSNEURD_TRAINING_LOG_LEVEL` | `INFO` (default) or `DEBUG`; single-network runs always log a detailed summary at `INFO` (including early-stopped runs), and `DEBUG` adds progress at the training reporting intervals. |
+| `SPORTSNEURD_ACCESS_LOG_LEVEL` | `INFO` (default) suppresses routine HTTP access logs; `DEBUG` shows them. Endpoint warnings and errors are always enabled. |
 
 **Saved networks.** Each saved network is two files under
 `Networks/<SPORT>` in the resource root (for example `Networks/NCAABB` or
@@ -64,7 +64,7 @@ Runtime paths and limits are set with `SPORTSNET_` environment variables (or a
   training and evaluation years).
 
 Networks are discovered by scanning these JSON files. The SQLite database at
-`SPORTSNET_EVENT_DATABASE` stores management events only and holds no model
+`SPORTSNEURD_EVENT_DATABASE` stores management events only and holds no model
 information. Stale `Networks/descriptor-index.sqlite` files from earlier versions
 are unused and can be deleted.
 
@@ -171,7 +171,7 @@ tournament year. Request it with `POST /{sport}/simulations` and a body of
 The year must be one listed
 by `GET /{sport}/tournamentYears`, which returns a plain list of integers. A year
 is listed when its complete tournament season data exists under
-`SPORTSNET_RESOURCE_ROOT`.
+`SPORTSNEURD_RESOURCE_ROOT`.
 
 The server works through these steps:
 
@@ -349,12 +349,12 @@ For all seasons in the job, the job first fetches the team list from the data pr
 Then, for each season, it makes one game request per team.
 Requests are spaced at least 15 seconds apart across all jobs (5 requests per minute is the provider limit).
 `ALL` takes several hours at this spacing. Season folders are created when missing. Teams are saved to
-`<SPORTSNET_RESOURCE_ROOT>/<SPORT>/data/teams.json`. If that file does not exist, the new response is written to it.
+`<SPORTSNEURD_RESOURCE_ROOT>/<SPORT>/data/teams.json`. If that file does not exist, the new response is written to it.
 If it exists and its contents match the new response, it is left unchanged and no archive is written. If it exists
 and its contents differ from the new teams response (or are not valid JSON), the existing file is copied to
 `teams.json.<YYYYMMDD>`, the run stops before any games request, and the error log lists each difference.
 `teams.json` is left unchanged. Games are saved to
-`<SPORTSNET_RESOURCE_ROOT>/<SPORT>/data/<season>/games_<abbreviation>.json`. An existing games file is moved to
+`<SPORTSNEURD_RESOURCE_ROOT>/<SPORT>/data/<season>/games_<abbreviation>.json`. An existing games file is moved to
 `<season>/archive/games_<abbreviation>.json.<YYYYMMDD>` after the new response validates.
 The sport folder is the uppercase sport name (for example `NFL`). The API path
 uses the lowercase name (for example `/nfl/v1/teams`).
@@ -367,7 +367,7 @@ job.
 The automated integration tests use temporary synthetic data and do not require
 a running server. The clients under `tests/integration/` send real HTTP
 requests to a server that you start separately. Configure
-`SPORTSNET_RESOURCE_ROOT` to a directory with this layout before starting the
+`SPORTSNEURD_RESOURCE_ROOT` to a directory with this layout before starting the
 server:
 
 ```text
@@ -398,7 +398,7 @@ years 2009 and 2021–2023 are exposed when their season files are usable.
 Start the app in one terminal:
 
 ```sh
-SPORTSNET_RESOURCE_ROOT=/path/to/resources uv run sportsnet
+SPORTSNEURD_RESOURCE_ROOT=/path/to/resources uv run sportsneurd
 ```
 
 In another terminal, run one of the sample requests:

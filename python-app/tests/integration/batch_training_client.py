@@ -1,4 +1,4 @@
-"""Submit a batch request on an already-running Sportsnet server."""
+"""Submit a batch request on an already-running Sportsneurd server."""
 
 import argparse
 import json
@@ -43,7 +43,7 @@ def main() -> int:
     parser.add_argument(
         "--base-url",
         default="http://127.0.0.1:8287",
-        help="Sportsnet server origin (default: %(default)s)",
+        help="Sportsneurd server origin (default: %(default)s)",
     )
     parser.add_argument(
         "--port",

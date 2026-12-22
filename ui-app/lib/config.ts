@@ -56,10 +56,10 @@ export function readConfig(raw: RawConfig): AppConfig {
 }
 
 export const config = readConfig({
-  baseUrl: process.env.NEXT_PUBLIC_SPORTSNET_BASE_URL,
-  portStart: process.env.NEXT_PUBLIC_SPORTSNET_PORT_START,
-  portEnd: process.env.NEXT_PUBLIC_SPORTSNET_PORT_END,
-  pollIntervalMs: process.env.NEXT_PUBLIC_SPORTSNET_POLL_INTERVAL_MS,
-  portTimeoutMs: process.env.NEXT_PUBLIC_SPORTSNET_PORT_TIMEOUT_MS,
-  sports: process.env.NEXT_PUBLIC_SPORTSNET_SPORTS,
+  baseUrl: process.env.NEXT_PUBLIC_SPORTSNEURD_BASE_URL,
+  portStart: process.env.NEXT_PUBLIC_SPORTSNEURD_PORT_START,
+  portEnd: process.env.NEXT_PUBLIC_SPORTSNEURD_PORT_END,
+  pollIntervalMs: process.env.NEXT_PUBLIC_SPORTSNEURD_POLL_INTERVAL_MS,
+  portTimeoutMs: process.env.NEXT_PUBLIC_SPORTSNEURD_PORT_TIMEOUT_MS,
+  sports: process.env.NEXT_PUBLIC_SPORTSNEURD_SPORTS,
 });

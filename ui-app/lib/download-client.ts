@@ -2,7 +2,7 @@ import type { FetchLike } from "@/lib/types";
 
 export const ALL_SEASONS = "ALL";
 export const FIRST_DOWNLOAD_YEAR = 2000;
-// Must match the default in python-app/src/sportsnet/adapters/balldontlie.py.
+// Must match the default in python-app/src/sportsneurd/adapters/balldontlie.py.
 export const DOWNLOAD_REQUEST_INTERVAL_SECONDS = 15;
 
 export function downloadEtaSeconds(current: number, total: number): number {
@@ -60,7 +60,7 @@ export async function startDownload(
       method: "POST",
     });
   } catch {
-    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.status === 202 && isRecord(body) && typeof body.jobId === "string") {
@@ -90,7 +90,7 @@ export async function startOddsDownload(
       method: "POST",
     });
   } catch {
-    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.ok && isRecord(body) && typeof body.message === "string") {

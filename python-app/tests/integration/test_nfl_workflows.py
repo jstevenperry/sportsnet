@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.adapters import filesystem_resources
-from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
-from sportsnet.adapters.keras_backend import KerasBackend
-from sportsnet.domain.errors import ValidationError
-from sportsnet.main import create_application
-from sportsnet.sports.nfl.module import NFL
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.adapters import filesystem_resources
+from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
+from sportsneurd.adapters.keras_backend import KerasBackend
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.main import create_application
+from sportsneurd.sports.nfl.module import NFL
+from sportsneurd.sports.registry import SportRegistry
 
 
 def _write_data(root: Path, year: int) -> None:
@@ -66,7 +66,7 @@ def nfl_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "resources"
     for year in (2019, 2020, 2021):
         _write_data(root, year)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
     with TestClient(create_application()) as client:
         yield client
 
@@ -190,7 +190,7 @@ def test_nfl_simulation_logs_playoff_comparison_without_changing_csv(
                 )
     trained = nfl_client.post("/nfl/networks", json=_request())
     assert trained.status_code == 200, trained.text
-    with caplog.at_level("INFO", logger="sportsnet.application.tournament"):
+    with caplog.at_level("INFO", logger="sportsneurd.application.tournament"):
         response = nfl_client.post(
             "/nfl/simulations",
             json={
@@ -239,7 +239,7 @@ def test_nfl_omitted_seed_and_shuffle_are_applied(
     nfl_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "sportsnet.application.training.random_seed", lambda: 1_099_511_627_776
+        "sportsneurd.application.training.random_seed", lambda: 1_099_511_627_776
     )
     monkeypatch.setattr(
         KerasBackend,
@@ -353,7 +353,7 @@ def test_nfl_smoothing_is_independent_and_recorded(
     root = tmp_path / "resources"
     for year in (2019, 2020):
         _write_data(root, year)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
     train_sizes: list[int] = []
     predict_sizes: list[int] = []
     train = KerasBackend.train_one_epoch
@@ -390,8 +390,8 @@ def test_nfl_smoothing_settings_and_request_override(
     root = tmp_path / "resources"
     for year in (2019, 2020):
         _write_data(root, year)
-    monkeypatch.setenv("SPORTSNET_RESOURCE_ROOT", str(root))
-    monkeypatch.setenv("SPORTSNET_SMOOTH_TRAINING_DATA", "true")
+    monkeypatch.setenv("SPORTSNEURD_RESOURCE_ROOT", str(root))
+    monkeypatch.setenv("SPORTSNEURD_SMOOTH_TRAINING_DATA", "true")
     request = {**_request(), "smoothTrainingData": False}
     with TestClient(create_application()) as client:
         response = client.post("/nfl/networks", json=request)

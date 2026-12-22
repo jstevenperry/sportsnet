@@ -33,7 +33,7 @@ export async function probePort(
 
     const body: unknown = await response.json().catch(() => null);
     if (response.ok && isStatusResponse(body)) {
-      return { kind: "sportsnet", port, status: body };
+      return { kind: "sportsneurd", port, status: body };
     }
     return { kind: "unknown", port };
   } finally {

@@ -13,8 +13,8 @@ from typing import Any
 import httpx
 import pytest
 
-from sportsnet.adapters.balldontlie import RequestThrottle
-from sportsnet.application.data_download import (
+from sportsneurd.adapters.balldontlie import RequestThrottle
+from sportsneurd.application.data_download import (
     _NBA_RULES,
     ActiveDownloadJobError,
     DownloadService,
@@ -22,7 +22,7 @@ from sportsnet.application.data_download import (
     _validate_teams,
     format_elapsed,
 )
-from sportsnet.domain.errors import NotFoundError, SportsnetError
+from sportsneurd.domain.errors import NotFoundError, SportsneurdError
 
 TOKEN = "test-token-value"
 TODAY = date(2024, 1, 15)
@@ -367,7 +367,7 @@ def test_failed_games_request_log_identifies_team_and_query(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)
@@ -614,7 +614,7 @@ def test_nba_logs_each_follow_up_page_with_cursor(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nba", 2008)
     wait_for_job(service, job.job_id)
@@ -843,7 +843,7 @@ def test_invalid_sport_is_rejected(tmp_path: Path) -> None:
     )
     service = make_service(tmp_path, handler, clock)
 
-    with pytest.raises(SportsnetError):
+    with pytest.raises(SportsneurdError):
         service.start("nfl/../x", 2008)
 
 
@@ -1043,7 +1043,7 @@ def test_status_reports_elapsed_seconds_and_freezes_at_finish(
         return json_response({}, status=500)
 
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)
@@ -1082,7 +1082,7 @@ def test_failed_teams_lists_each_team_needing_manual_download(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)

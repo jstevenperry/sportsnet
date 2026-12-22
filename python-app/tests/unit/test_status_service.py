@@ -1,6 +1,6 @@
 import threading
 
-from sportsnet.status import Outcome, Progress, RunType, StatusService
+from sportsneurd.status import Outcome, Progress, RunType, StatusService
 
 
 def test_idle_service_reports_port_and_no_runs() -> None:

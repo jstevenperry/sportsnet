@@ -9,12 +9,12 @@ from typing import Any
 import httpx
 import pytest
 
-from sportsnet.application.odds_download import (
+from sportsneurd.application.odds_download import (
     MissingOddsApiKeyError,
     OddsDownloadService,
 )
-from sportsnet.domain.errors import ValidationError
-from sportsnet.status import Outcome, RunType
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.status import Outcome, RunType
 
 API_KEY = "secret-key-123"
 TODAY = date(2026, 12, 21)

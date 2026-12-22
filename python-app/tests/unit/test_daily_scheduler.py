@@ -4,7 +4,7 @@ from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sportsnet.application.daily_scheduler import (
+from sportsneurd.application.daily_scheduler import (
     DailyJob,
     DailyScheduler,
     SchedulerLock,

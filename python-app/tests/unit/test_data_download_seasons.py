@@ -9,9 +9,9 @@ from typing import Any
 import httpx
 import pytest
 
-from sportsnet.adapters.balldontlie import RequestThrottle
-from sportsnet.application.data_download import DownloadService
-from sportsnet.domain.errors import ValidationError
+from sportsneurd.adapters.balldontlie import RequestThrottle
+from sportsneurd.application.data_download import DownloadService
+from sportsneurd.domain.errors import ValidationError
 
 TOKEN = "test-token-value"
 TODAY = date(2025, 3, 1)

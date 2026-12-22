@@ -47,7 +47,7 @@ function DateCell({ game, className }: { game: ScheduleGame; className?: string 
   );
 }
 
-// Shows recent results with the whole row colored by whether the SportsNet prediction was correct.
+// Shows recent results with the whole row colored by whether the SportsNeurd prediction was correct.
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
   return (
     <>

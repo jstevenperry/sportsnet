@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
 
 
 class _Models:

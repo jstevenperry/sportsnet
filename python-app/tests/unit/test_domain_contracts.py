@@ -3,15 +3,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.metrics import (
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.metrics import (
     calculate_metrics,
     evaluation_report_fields,
     should_persist,
     training_report_fields,
 )
-from sportsnet.domain.preprocessing import Preprocessor
-from sportsnet.sports import MLB, NCAABB
+from sportsneurd.domain.preprocessing import Preprocessor
+from sportsneurd.sports import MLB, NCAABB
 
 
 def test_production_sport_schemas_and_explicit_year_manifests() -> None:

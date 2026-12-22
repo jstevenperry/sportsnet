@@ -7,13 +7,13 @@ from threading import Event
 import numpy as np
 import pytest
 
-from sportsnet.application.batch import BatchService
-from sportsnet.application.training import TrainingRequest, TrainingService
-from sportsnet.domain.datasets import TrainingDataset
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.registry import SportRegistry
-from sportsnet.status import Outcome, RunType, StatusService
+from sportsneurd.application.batch import BatchService
+from sportsneurd.application.training import TrainingRequest, TrainingService
+from sportsneurd.domain.datasets import TrainingDataset
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.registry import SportRegistry
+from sportsneurd.status import Outcome, RunType, StatusService
 
 
 @dataclass
@@ -202,7 +202,7 @@ def test_missing_seed_is_generated_and_recorded(
 ) -> None:
     service, models, backend = _service(tmp_path, perfect=True)
     monkeypatch.setattr(
-        "sportsnet.application.training.random_seed", lambda: chosen_seed
+        "sportsneurd.application.training.random_seed", lambda: chosen_seed
     )
     specs = []
     build = backend.build
@@ -221,13 +221,13 @@ def test_missing_seed_is_generated_and_recorded(
 def test_random_seed_uses_inclusive_upper_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sportsnet.application.training import random_seed
+    from sportsneurd.application.training import random_seed
 
     def choose(bound: int) -> int:
         assert bound == 1_099_511_627_777
         return bound - 1
 
-    monkeypatch.setattr("sportsnet.application.training.secrets.randbelow", choose)
+    monkeypatch.setattr("sportsneurd.application.training.secrets.randbelow", choose)
     assert random_seed() == 1_099_511_627_776
 
 
@@ -236,7 +236,7 @@ def test_unsaved_report_records_generated_seed(
 ) -> None:
     service, _, _ = _service(tmp_path, perfect=False)
     monkeypatch.setattr(
-        "sportsnet.application.training.random_seed", lambda: 1_099_511_627_776
+        "sportsneurd.application.training.random_seed", lambda: 1_099_511_627_776
     )
     outcome = service.train(_split_request(1, seed=None))
     assert outcome.report is not None
@@ -331,7 +331,7 @@ def test_evaluation_data_is_never_scored_when_error_target_is_not_reached(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, models, backend = _split_service(tmp_path, trains_well=False)
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         outcome = service.train(_split_request(max_epochs=5))
     assert backend.train_calls == outcome.epochs == 5
     assert set(backend.predicted_sizes) == {_TRAIN_ROWS}
@@ -368,7 +368,7 @@ def test_evaluation_data_is_scored_exactly_once_after_error_target_is_reached(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, models, backend = _split_service(tmp_path, trains_well=True)
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         outcome = service.train(_split_request(max_epochs=50))
     assert backend.train_calls == outcome.epochs == 1
     assert backend.predicted_sizes == [_TRAIN_ROWS, _EVAL_ROWS]
@@ -388,7 +388,7 @@ def test_evaluation_below_performance_threshold_discards_the_model(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, models, backend = _split_service(tmp_path, trains_well=True)
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         outcome = service.train(
             _split_request(max_epochs=50, performance_threshold=100)
         )
@@ -529,14 +529,14 @@ def test_info_logs_summary_when_training_error_target_is_not_reached(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, threshold: float
 ) -> None:
     service, _, backend = _split_service(tmp_path, trains_well=False)
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.training"):
         outcome = service.train(
             _split_request(max_epochs=3, max_network_error=threshold)
         )
     records = [
         record
         for record in caplog.records
-        if record.name == "sportsnet.application.training"
+        if record.name == "sportsneurd.application.training"
     ]
     assert outcome.stop_reason == "maximum_epochs_reached"
     assert outcome.metrics is None
@@ -560,7 +560,7 @@ def test_info_logs_summary_with_evaluation_when_training_error_target_is_reached
     tmp_path: Path, caplog: pytest.LogCaptureFixture, performance_threshold: int
 ) -> None:
     service, _, _ = _split_service(tmp_path, trains_well=True)
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.training"):
         outcome = service.train(
             _split_request(max_epochs=3, performance_threshold=performance_threshold)
         )
@@ -576,7 +576,7 @@ def test_info_logs_one_completion_summary_with_metrics(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, _, _ = _split_service(tmp_path, trains_well=False)
-    with caplog.at_level(logging.INFO, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.INFO, logger="sportsneurd.application.training"):
         service.train(_split_request(max_epochs=3))
     (summary,) = _summaries(caplog.records)
     assert "epoch=3/3" in summary
@@ -614,7 +614,7 @@ def test_reporting_interval_controls_progress_lines_in_epochs(
         evaluation_interval=max_epochs + 1,
         reporting_interval=reporting_interval,
     )
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         outcome = service.train(request)
     progress = _progress(caplog.records)
     assert [
@@ -634,7 +634,7 @@ def test_reporting_interval_does_not_change_when_training_stops(
     request = _split_request(
         100, evaluation_interval=3, reporting_interval=reporting_interval
     )
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         outcome = service.train(request)
     progress = _progress(caplog.records)
     assert len(progress) == 1
@@ -657,7 +657,7 @@ def test_saved_training_error_is_the_training_data_error_not_evaluation(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     service, models, _ = _split_service(tmp_path, trains_well=True)
-    with caplog.at_level(logging.DEBUG, logger="sportsnet.application.training"):
+    with caplog.at_level(logging.DEBUG, logger="sportsneurd.application.training"):
         service.train(_split_request(max_epochs=50))
     progress = _progress(caplog.records)[0]
     logged = float(progress.split("error=")[1].split()[0])

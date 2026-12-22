@@ -6,22 +6,24 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
-from sportsnet.domain.datasets import assemble_dataset
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.mlb.csv_repository import (
+from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
+from sportsneurd.domain.datasets import assemble_dataset
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.mlb.csv_repository import (
     canonicalize_team,
     load_mlb_participants,
     load_mlb_season,
 )
-from sportsnet.sports.nba.csv_repository import canonicalize_team as canonicalize_nba_team
-from sportsnet.sports.ncaabb.csv_repository import (
+from sportsneurd.sports.nba.csv_repository import (
+    canonicalize_team as canonicalize_nba_team,
+)
+from sportsneurd.sports.ncaabb.csv_repository import (
     load_aliases,
     load_ncaabb_participants,
     load_ncaabb_season,
 )
-from sportsnet.sports.ncaabb.module import NCAABB
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.sports.ncaabb.module import NCAABB
+from sportsneurd.sports.registry import SportRegistry
 
 
 def _write(path: Path, rows: list[list[str]]) -> None:

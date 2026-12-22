@@ -15,7 +15,7 @@ export async function dismissRun(
       { method: "DELETE" },
     );
   } catch {
-    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
   }
   if (response.status === 204) {
     return { ok: true };

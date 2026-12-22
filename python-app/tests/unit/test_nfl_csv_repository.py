@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.domain.datasets import assemble_dataset
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.games import home_away_ratios, load_games
-from sportsnet.sports.nfl.csv_repository import (
+from sportsneurd.domain.datasets import assemble_dataset
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.games import home_away_ratios, load_games
+from sportsneurd.sports.nfl.csv_repository import (
     canonicalize_team,
     load_nfl_participants,
     load_nfl_season,
 )
-from sportsnet.sports.nfl.module import NFL
+from sportsneurd.sports.nfl.module import NFL
 
 
 def load_nfl_game_ratios(directory: Path, abbreviation: str) -> tuple[float, float]:

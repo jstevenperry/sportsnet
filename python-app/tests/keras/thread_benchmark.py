@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sportsnet.adapters.keras_backend import KerasBackend, ModelSpec
+from sportsneurd.adapters.keras_backend import KerasBackend, ModelSpec
 
 NETWORKS = 12
 GAMES = 32000

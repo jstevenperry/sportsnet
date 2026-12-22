@@ -25,20 +25,20 @@ const run = (overrides: Partial<RunStatus> = {}): RunStatus => ({
 describe("ProcessList", () => {
   const responders: Responder[] = [
     {
-      kind: "sportsnet",
+      kind: "sportsneurd",
       port: 8287,
       status: { port: 8287, runs: [] },
     },
     { kind: "unknown", port: 8300 },
   ];
 
-  it("lists SportsNet processes and unknown responders with their ports", () => {
+  it("lists SportsNeurd processes and unknown responders with their ports", () => {
     render(
       <ProcessList responders={responders} selectedPort={null} onSelect={() => {}} />,
     );
 
     expect(screen.getByText(/8287/)).toBeTruthy();
-    expect(screen.getByText(/SportsNet/)).toBeTruthy();
+    expect(screen.getByText(/SportsNeurd/)).toBeTruthy();
     expect(screen.getByText(/8300/)).toBeTruthy();
     expect(screen.getByText(/unknown/i)).toBeTruthy();
   });

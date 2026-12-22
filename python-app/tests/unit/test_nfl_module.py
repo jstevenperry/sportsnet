@@ -1,8 +1,8 @@
 import pytest
 
-from sportsnet.domain.datasets import assemble_dataset
-from sportsnet.domain.models import SeasonData, TournamentParticipant
-from sportsnet.sports.nfl.module import FEATURE_NAMES, NFL
+from sportsneurd.domain.datasets import assemble_dataset
+from sportsneurd.domain.models import SeasonData, TournamentParticipant
+from sportsneurd.sports.nfl.module import FEATURE_NAMES, NFL
 
 EXPECTED_NAMES = (
     "pointsFor",

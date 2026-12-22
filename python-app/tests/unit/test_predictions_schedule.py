@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.application.predictions import load_h2h, load_schedule
-from sportsnet.domain.errors import ValidationError
+from sportsneurd.application.predictions import load_h2h, load_schedule
+from sportsneurd.domain.errors import ValidationError
 
 
 def _game(game_id, day, home, away, status="final", home_score=100, away_score=90):
