@@ -480,8 +480,7 @@ def _year_ineligibility(
 ) -> str | None:
     """Return the reason a model cannot predict ``year``, or None if it can.
 
-    Mirrors the Java ``isValidYearForTournamentPrediction`` rule; missing or
-    malformed year metadata fails safe as ineligible.
+    Missing or malformed year metadata fails safe as ineligible.
     """
     training = _manifest_years(manifest, "trainingYears")
     evaluation = _manifest_years(manifest, "evaluationYears")

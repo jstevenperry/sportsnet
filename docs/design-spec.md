@@ -1,9 +1,8 @@
-# Sportsnet Language- and ML-Framework-Independent Design Specification
+# SportsNeurd Language- and ML-Framework-Independent Design Specification
 
 ## Purpose and authority
 
-This is the master specification for replacing the Java application in
-`src/main/java/com/jstevenperry/sportsnet` with one application implemented in
+This is the master specification for one application implemented in
 any suitable programming language and using any suitable deep-learning
 framework. It is intentionally not a Python/Keras implementation plan.
 Implementations MUST preserve the domain, data, API, and operational contracts
@@ -58,7 +57,7 @@ In scope:
 
 Out of scope:
 
-- importing DL4J model weights into another ML framework;
+- importing existing model weights into another ML framework;
 - inventing missing season, participant, tournament-template, or properties
   data not included in this repository;
 - shipping sports beyond the NCAA, MLB, and NFL modules in the
@@ -68,50 +67,26 @@ Out of scope:
 ## Normative language
 
 **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are requirements, prohibitions,
-recommendations, and options respectively. “Legacy behavior” describes
-observable behavior in the source; it is not automatically a requirement to
+recommendations, and options respectively. “Baseline behavior” describes
+observable behavior recorded in this specification; it is not automatically a requirement to
 reproduce a defect. The requirements and compatibility rules in this
 specification define the intended replacement behavior.
 
-## Source inventory and observed baseline
+## Observed baseline
 
-The source contains Java files across:
+The generic framework services operate over an abstract season-data base type.
+NCAA, MLB, and NFL each supply their own season record, CSV and participant
+data-access implementations, sport-specific training service, and tournament
+plugins through the shared plugin contract. This is an intended extensibility
+pattern, not evidence that the current core is already fully decoupled. The
+implementation MUST preserve and strengthen that separation. Existing
+framework or library coupling is not a requirement to retain.
 
-- `framework`: shared DTOs, domain models, exceptions, CSV persistence
-  abstractions, training/tournament workflows, network utilities, and
-  configuration/cache helpers. Several core services are parameterized by
-  `SeasonData` and depend on sport-neutral DAO/plugin contracts;
-- `ncaabb`: the NCAA feature model and CSV parsers, training and tournament
-  services, controllers, and year-specific tournament plugins;
-- `mlb`: the MLB feature model and CSV parsers, training and tournament
-  services, `/mlb` controller, sport utilities, and year-specific plugins;
-- `nfl`: the NFL feature model and CSV parsers, training and tournament
-  services, `/nfl` controller, sport utilities, and year-specific plugins;
-- `resource`: the existing file-backed resource service, model persister,
-  management-event service, and their REST controllers.
-
-The source structure confirms the intended extension pattern: generic
-framework services and `SeasonDataDao<T extends SeasonData>` operate over the
-abstract `SeasonData` base; NCAA, MLB, and NFL each supply their own season record,
-CSV and participant DAO implementations, sport-specific training service,
-and tournament plugins through the shared plugin contract. This is evidence
-of an intended extensibility pattern, not evidence that the current core is
-already fully decoupled. The implementation MUST preserve and strengthen that
-separation.
-The existing framework also contains DL4J-specific code, so its current
-classes are architectural prior art rather than a requirement to retain
-framework/library coupling.
-
-The Gradle build compiles the shared source tree and produces separate
-executable NCAA basketball and MLB archives. `bootRun`/`bootRunNcaaBb` select
-the NCAA application; `bootRunMlb` selects MLB. Sport-specific Spring scans
-are bounded so one target does not activate the other sport's controllers and
-beans. Both default to port 8287, so only one can bind that port at a time;
-running separate processes on different ports is possible, subject to safe
+The default port range is 8287–8400, and a process binds the first free port in
+that range. Multiple processes can therefore run at once, subject to safe
 storage/configuration isolation.
 
-The repository has no Java test sources. Runtime data, aliases, tournament
-templates, models, and network properties are external deployment inputs.
+Runtime data, aliases, tournament templates, models, and network properties are external deployment inputs.
 Implementations MUST make these runtime inputs explicit and MUST add
 deterministic synthetic test fixtures for data parsing and application behavior.
 
@@ -128,21 +103,21 @@ Notable observed behavior to account for:
   years for 2010–2022.
 - NFL season statistics cover 2009–2023 and participant/training data covers
   2009–2022; its specified model schema has 48 inputs (46 CSV-derived plus home and away win/loss ratios from BDL games files) and six output classes.
-- Multiple NCAA tournament plugin classes exist, but the active service
+- Multiple NCAA tournament plugin implementations exist, but the active service
   registers only the 2024 ranking plugin. MLB registers 2009 and 2023 ranking
-  plugins. A plugin class existing in source does not mean its year is
+  plugins. A plugin implementation existing in the code does not mean its year is
   available through the API.
 - Model and data operations use direct in-process repository calls.
-- The legacy normalizer is fitted independently to training, evaluation, and
-  tournament data. That leaks evaluation/inference distribution into
+- The normalizer MUST NOT be fitted independently to training, evaluation, and
+  tournament data. Such fitting leaks evaluation/inference distribution into
   preprocessing and prevents reliable train/serve parity. The replacement
   MUST fit preprocessing on training features only, persist it, and reuse it
   for evaluation and inference. This can produce different metrics.
-- The legacy in-memory event indexes are not durable and use mutable
+- The in-memory event indexes are not durable and use mutable
   non-concurrent maps. The replacement MUST make concurrency and retention
   behavior explicit and use the durable event storage required by the
   operations specification.
-- The legacy network results aggregation uses shared mutable maps while
+- The network results aggregation uses shared mutable maps while
   processing networks in parallel. The replacement MUST use deterministic,
   race-free aggregation.
 
@@ -218,7 +193,7 @@ integration tests.
    parsed season data and suitable collections, release temporary model and
    backend resources promptly, and exercise sustained workloads for bounded
    resource usage.
-10. User-visible differences from the legacy API, including model type enum
+10. User-visible differences from the existing API, including model type enum
    values, metric definitions, normalization, smoothing, and plugin years,
    MUST follow the contracts in this specification and be covered by tests.
 11. A running process MUST report its activity to an in-process status service.

@@ -70,17 +70,17 @@ Implementations MUST:
 
 The framework hosts multiple sport modules. NCAA basketball is the reference
 implementation, not a special case that generic workflow code may hard-code.
-The Java source demonstrates the intended pattern: abstract
-`SeasonData`, generic `SeasonDataDao<T extends SeasonData>`, participant DAO
+The intended pattern is: abstract
+`SeasonData`, generic season-data access contracts, participant data-access
 contracts, shared training/tournament services parameterized by sport record
 type, and a shared tournament-plugin interface. `ncaabb`, `mlb`, and `nfl`
 provide concrete sport-specific models and services through those contracts.
 The replacement MUST preserve and strengthen these extension points.
-This generic type structure does not make the legacy framework fully
-library-independent: its training service currently imports DL4J/ND4J types.
-The replacement MUST separate the sport-module contracts from the ML-backend
-adapter instead of treating the existing Java class hierarchy as a finished
-plug-in architecture.
+This generic type structure does not make the existing framework fully
+library-independent: its training service currently imports a specific ML
+library's types. The replacement MUST separate the sport-module contracts from
+the ML-backend adapter instead of treating the existing class hierarchy as a
+finished plug-in architecture.
 
 Every sport module MUST declare and register:
 
@@ -200,7 +200,7 @@ external deployment inputs, and tests MUST use synthetic fixtures.
 
 ### 2.2 Available years
 
-The Java season parser declares four inputs per season for these years:
+The season parser declares four inputs per season for these years:
 2009–2018 and 2020–2024. The participant parser declares
 `tournament_participant_all.csv` for 2010–2018 and 2020–2023. The current
 `trainingYears` result is derived from participant files, not from all
@@ -213,8 +213,8 @@ Training-year listing MUST return only years declared by the participant
 manifest and supported by the required season features. Runtime data MUST NOT
 extend or alter these year manifests. Tournament-year listing MUST return only
 plugins actually enabled by the runtime. In
-the current Java runtime only the 2024 NCAA plugin is registered; other
-plugin classes are present but inactive. The active plugin set MUST be
+the current runtime only the 2024 NCAA plugin is registered; other
+plugin implementations are present but inactive. The active plugin set MUST be
 explicit configuration and covered by tests.
 
 ### 2.3 CSV parsing and merge behavior
@@ -252,7 +252,7 @@ dataset. Tournament inference MUST reject incomplete joins.
 The alias CSV may begin with any number of comment lines (first non-blank
 character `#`) and then has one
 header row. The first column identifies the source team name and the second
-column, when present and non-blank, is a name alias. The legacy loader keeps a
+column, when present and non-blank, is a name alias. The loader keeps a
 **list** of aliases per source name, and the same season record is stored under
 every one of them. A team therefore MAY have any number of aliases, across any
 number of rows: the data provider renames teams from year to year (for example
@@ -310,7 +310,7 @@ or derive it from map iteration order.
 | 18 | team blocks per game |
 | 19 | team turnovers per game |
 | 20 | team personal fouls per game |
-| 21 | opponent points scored per game (again, as emitted by the legacy feature mapper) |
+| 21 | opponent points scored per game (again, as emitted by the feature mapper) |
 | 22 | opponent field goals per game |
 | 23 | opponent field-goal attempts per game |
 | 24 | opponent field-goal percentage |
@@ -354,8 +354,8 @@ or derive it from map iteration order.
 | 62 | opponent offensive-rebound percentage |
 | 63 | opponent free throws per field-goal attempt |
 
-Index 21 duplicates the concept at index 4 in the legacy mapper. Preserve it in
-`ncaabb-season-v1` for existing model/schema parity; removing or changing it
+Index 21 duplicates the concept at index 4 in the feature mapper. Preserve it in
+`ncaabb-season-v1` for existing model/schema compatibility; removing or changing it
 requires a new feature-schema version and retraining.
 
 Labels are the participant's integer number of tournament victories, encoded
@@ -368,12 +368,12 @@ classes. Inference output position `i` MUST correspond to class `i`.
 
 For each requested year, iterate participant rows, look up the matching
 season record, emit its 64 features and victory-count label, then concatenate
-years in a deterministic order. The legacy code shuffles the examples before
+years in a deterministic order. The baseline code shuffles the examples before
 training. The implementation MUST shuffle only the training examples,
 reproducibly from a run seed; evaluation and inference ordering MUST remain
 stable.
 
-Legacy smoothing is optional and defaults off. When enabled in the source,
+Smoothing is optional and defaults off. When enabled,
 additional duplicate rows per participant are:
 
 | Victory label | Extra copies |
@@ -388,7 +388,7 @@ additional duplicate rows per participant are:
 
 The original row is also kept, so these labels have total multiplicity
 `2^label`; label 0 is not duplicated. The setting is independently applied to
-training and evaluation data in the legacy code. This has a large effect on
+training and evaluation data in the baseline code. This has a large effect on
 class distribution and evaluation meaning. It MUST remain disabled by default;
 enabling it MUST be explicit, visible in the model manifest, and tested.
 Class weighting or resampling is a separate behavior, not an implicit
@@ -400,7 +400,7 @@ The MLB module loads team batting, pitching, and fielding files for each
 supported season year and joins their rows by canonical team name. Each file
 has one header row; the row widths are 29, 36, and 19 columns respectively.
 The playoff-result file has two fields per participant row: team name and
-number of victories. The Java source declares season-stat years 2009–2023 and
+number of victories. The baseline declares season-stat years 2009–2023 and
 playoff participant/training years 2010–2022; it currently registers ranking
 plugins for 2009 and 2023.
 
@@ -657,11 +657,11 @@ Worked examples with `I = 100`, `O = 3`, and drawn values `P = 700`, `N = 8`,
 | `TAPERED_TREE` | 7 | 400, 700, 562, 424, 287, 149, 12 |
 | `TAPERED_TREE` | 20 | 220, 340, 460, 580, 700, 654, 608, 562, 516, 470, 424, 378, 333, 287, 241, 195, 149, 103, 57, 12 |
 
-### 3.3 Supported legacy option identifiers
+### 3.3 Supported option identifiers
 
-The input/config compatibility layer SHOULD recognize the source identifiers
+The input/config compatibility layer SHOULD recognize the identifiers
 below. Mapping is an adapter responsibility. Unsupported or semantically
-incompatible choices MUST be rejected or reported as an explicit migration
+incompatible choices MUST be rejected or reported as an explicit
 limitation; never map to an arbitrary default.
 
 - **Activations:** `TANH`, `CUBE`, `ELU`, `HARDSIGMOID`, `HARDTANH`,
@@ -688,7 +688,7 @@ limitation; never map to an arbitrary default.
 For an n-class classifier, architecture/loss/activation combinations MUST be
 validated as a compatible set. For example, a seven-unit softmax output with
 categorical cross-entropy requires targets and score interpretation consistent
-with that choice. Several listed legacy losses/activations are not appropriate
+with that choice. Several listed losses/activations are not appropriate
 for categorical classification; accept them only if a verified supported use
 case exists.
 
@@ -725,13 +725,13 @@ class order. The canonical metric record includes:
 - per-class confusion counts and a stable CSV representation;
 - optional loss, epoch count, training error, and stopping reason.
 
-Legacy `realNetworkAccuracy` is the arithmetic mean of accuracy, precision,
+`realNetworkAccuracy` is the arithmetic mean of accuracy, precision,
 recall, and F1, on a 0–1 scale and remains a reported diagnostic. The
 configured performance threshold is a percentage on a 0–100 scale; save when
 evaluation `networkAccuracy * 100 >= threshold`. Keep the stopping criterion
 and save-threshold score separate. The
 canonical metric definitions above are the replacement contract; do not claim
-numerical metric parity with DL4J unless golden confusion matrices confirm
+numerical metric parity with other ML libraries unless golden confusion matrices confirm
 equivalent aggregation.
 
 **Training and evaluation are two distinct phases.** The replacement MUST
@@ -760,7 +760,7 @@ logs, wire data, or docs. The data the network was not trained on is called the
 | Term | Definition | Data | Used for |
 | --- | --- | --- | --- |
 | training loss | The framework's per-epoch loss (for example cross-entropy), the quantity back-propagation minimizes. Not a rate and not comparable to `maxNetworkError`. | training | Diagnostics only |
-| training error | `1 - macro recall` of predictions on the training data (legacy `computeNetworkError`). 0 means every outcome category is right. | training | Early stop when strictly `< maxNetworkError` |
+| training error | `1 - macro recall` of predictions on the training data (`computeNetworkError`). 0 means every outcome category is right. | training | Early stop when strictly `< maxNetworkError` |
 | training accuracy | Fraction of training rows predicted correctly. | training | Diagnostics |
 | evaluation error/accuracy/precision/recall/F1 | Canonical metrics on the evaluation data; evaluation error is `1 - evaluation recall`. | evaluation | Persist when accuracy × 100 is `>= networkPerformanceThreshold` |
 | composite percent | Mean of evaluation accuracy, precision, recall, F1, times 100. | evaluation | Diagnostic |
@@ -792,20 +792,19 @@ in epochs) sets the print cadence, defaulting to every 10% of
 `maxNumberOfTrainingEpochs` (every epoch when fewer than ten). Only milestone
 epochs, the stopping epoch, and the final epoch print;
 `networkEvaluationIndex` schedules error checks, never printing, and reporting
-MUST NOT change when training stops. This property is an addition to the
-legacy contract and is not honored by the Java implementation.
+MUST NOT change when training stops. This property is an addition to the existing contract.
 
-Legacy detail: the legacy loop counts epochs from zero and so first checks the
+Baseline detail: the baseline loop counts epochs from zero and so first checks the
 error after the first epoch, but never checks after the final epoch unless it
 falls on an interval. The replacement MAY additionally check at the final
 epoch; if so it MUST record that choice.
 
 The replacement MUST evaluate using an evaluation set that was not used for
 training. Evaluation rows MUST NOT influence fitted preprocessing or
-gradient updates. Preserve the source's train/evaluation-year disjointness
+gradient updates. Preserve the train/evaluation-year disjointness
 rule. Tournament-year eligibility MUST reject training years and, by default,
 evaluation years; a configuration switch may permit evaluation-year
-prediction, matching the legacy `allow.evaluation.years.for.prediction`
+prediction, matching the `allow.evaluation.years.for.prediction`
 setting. An artifact manifest records year sets, the switch value, and the
 resolved feature/preprocessing schema.
 
@@ -853,7 +852,7 @@ Batch training MUST:
   says so;
 - emit started, iteration-finished, terminal, and exception events.
 
-The legacy batch loop refreshes several configuration fields between
+The baseline batch loop refreshes several configuration fields between
 iterations. The replacement MUST capture an immutable, versioned
 configuration snapshot when each batch is accepted. Subsequent configuration
 updates apply only to batches accepted afterward.
@@ -895,7 +894,7 @@ distance(team, model) = Σ for i=0..6: p[i] * (i + tournamentDistanceFactor)
 ```
 
 The default factor is zero. aggregate by **summing** the scores from every
-valid requested network, preserving the legacy behavior; do not average them.
+valid requested network; do not average them.
 Every requested network that passes validation MUST be run and contribute to
 every team's score; a network skipped (missing, corrupt, wrong sport, or with
 the tournament year in its training/evaluation years) contributes nothing to
@@ -906,13 +905,13 @@ or ineligible model is skipped with an explicit event/result warning. Eligibilit
 (sport and training/evaluation years) is determined from the persisted
 `{networkId}.json` metadata before any network is loaded, so a single summary
 reports the number of dropped networks before scoring starts and only eligible
-networks are fetched and scored (the legacy code loads each network before
+networks are fetched and scored (the baseline code loads each network before
 checking its years; this is a deliberate optimization). If no
 valid models remain, return a documented failure, not a successful empty
 ranking.
 
-The legacy code normalizes tournament data by fitting on that tournament
-batch. Replace that with the model's training-fitted preprocessor. Model
+Tournament data MUST NOT be normalized by fitting on the tournament
+batch. Use the model's training-fitted preprocessor instead. Model
 results are independent across teams; parallelization is optional, but score
 aggregation MUST be race-free and deterministic. The request's network list
 order MUST NOT change the final aggregate beyond floating-point tolerance.
@@ -928,8 +927,7 @@ Rank,Team Name,Tournament Score,Average Tournament Score
 Sort descending by aggregate score and assign ranks starting at one. Use a
 stable secondary key (canonical team name) for ties. Average Tournament Score
 is the aggregate score divided by the number of networks used. Use a
-standards-compliant CSV writer so commas/quotes in names are escaped. The legacy
-implementation formats scores to four decimal places; preserve that format in the
+standards-compliant CSV writer so commas/quotes in names are escaped. The existing implementation formats scores to four decimal places; preserve that format in the
 compatibility response.
 
 The currently enabled 2024 plugin is a ranking plugin and displays
@@ -946,20 +944,19 @@ season-data entries, or invalid graph transitions MUST fail with the line or
 game identity.
 
 For each template game, compare the two teams' aggregate distance scores. The
-higher score advances. A tie is resolved by a deterministic policy. The legacy
-possession-arrow policy begins with the home team and alternates the selected
+higher score advances. A tie is resolved by a deterministic policy. The possession-arrow policy begins with the home team and alternates the selected
 side on each tie; preserving that policy requires a test and an explicit
 tie-break setting. Every advancement updates the winner's next coordinate and
 preserves the team-season-record mapping.
 
 Render the result template by replacing coordinate cells with winning team
 names. Include the tournament display name as the first output row. For
-non-opening-round cells, the legacy output includes the winner's distance score
+non-opening-round cells, the output includes the winner's distance score
 formatted to five decimal places and removes the text `NCAA` from the display
 name; opening-round cells have no votes and display only the name. Make these
 formatting rules explicit in output tests.
 
-The existing Java source includes several bracket plugin classes (2009, 2010,
+The baseline includes several bracket plugin implementations (2009, 2010,
 2013, 2016–2018, 2020–2023, including 2022B) as well as a 2024 ranking plugin,
 but registers only 2024. The replacement MUST not activate old plugins by
 accident. The active registry, human-readable name, output type, data
@@ -967,20 +964,19 @@ requirements, and fixture for every enabled year MUST be explicit.
 
 ## 5. Configuration and defaults
 
-Configuration is sport-scoped with a generic fallback in the legacy design.
+Configuration is sport-scoped with a generic fallback in the baseline design.
 The replacement SHOULD load one validated immutable configuration snapshot
 from deployment configuration, with optional sport-specific overrides. Do not
 depend on the old remote properties REST endpoint.
 
-Legacy property names and defaults observed in
-`framework/util/AbstractNetworkProperties.java`:
+Property names and defaults:
 
-| Setting | Legacy default / note |
+| Setting | Default / note |
 |---|---|
 | `beta.1.decay.scale.value` | `0.9` |
-| `beta.2.decay.scale.value` | `0.999`; legacy Adam-family mapping appears to use beta-1 scale for beta-2 as well; verify before parity |
+| `beta.2.decay.scale.value` | `0.999`; Adam-family mapping appears to use beta-1 scale for beta-2 as well; verify before relying on it |
 | `epoch.stats.index.count` | `100` |
-| `learning.rule.learning.rate` | `1.0`, then optimizer-specific scaling in legacy code |
+| `learning.rule.learning.rate` | `1.0`, then optimizer-specific scaling |
 | `l2.regularization.lambda` | `0.0005` |
 | `learning.rule.momentum.max` | `0.25`; no use found in the inspected training path |
 | `loss.function.choice` | `MCXENT` |
@@ -990,13 +986,13 @@ Legacy property names and defaults observed in
 | `network.evaluation.index` | `10`; MUST be positive |
 | `stats.show.eval` | `false` |
 | `networkStructureAlgorithms` | no default; the request MUST name one of `HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, `USER_DEFINED_RAND` |
-| `normalizers` | no usable default; legacy lookup may return an empty list |
+| `normalizers` | no usable default; lookup may return an empty list |
 | `normalize.across.all.season.data` | `true`; no use found in inspected pipeline |
 | `number.of.hidden.layers` | no default; required (integer `>= 3`) for `HOUR_GLASS` and `TAPERED_TREE`, ignored for `USER_DEFINED[_RAND]` |
 | `output.layer.activation` | `SOFTMAX` |
 | `output.layer.loss.function` | `NEGATIVELOGLIKELIHOOD` |
 | `performance.threshold` | `70` percent |
-| `updaters` | no usable default; legacy lookup may return an empty list |
+| `updaters` | no usable default; lookup may return an empty list |
 | `use.all.season.data.for.tournament` | `true`; no use found in inspected pipeline |
 | `weight.init.choice` | `XAVIER_UNIFORM` |
 | `simple.cache.ttl.minutes` | `1440` |
@@ -1005,18 +1001,18 @@ Legacy property names and defaults observed in
 | `smooth.evaluation.data` | `true` |
 | `allow.evaluation.years.for.prediction` | `false` |
 | `tournament.distance.factor` | `0` |
-| remote properties cache timeout | minimum `5000` ms; actual source-file default is external |
+| remote properties cache timeout | minimum `5000` ms; actual default is external |
 
 The list-valued algorithm/normalizer/updater properties are operationally
-required by the current refresh path, even though no defaults are declared in
-the Java class. The new implementation MUST either provide explicit safe
+required by the current refresh path, even though no defaults are declared for them in
+the property definitions. The new implementation MUST either provide explicit safe
 defaults or fail startup with a clear missing/invalid-setting diagnostic.
 Document every chosen default, validate ranges and cross-field combinations,
 and test both defaulting and invalid configuration.
 
 ### 5.1 Replacement operational settings
 
-These settings are new in the replacement. They have no legacy equivalent.
+These settings are new in the replacement. They have no equivalent in the table above.
 
 | Setting | Default | Note |
 |---|---|---|
@@ -1024,35 +1020,15 @@ These settings are new in the replacement. They have no legacy equivalent.
 | `sportsnet.port.end` | `8400` | Last port tried, inclusive. Startup fails if none is free. |
 | `sportsnet.cors.allowed-origins` | `["http://localhost:3000"]` | Origins allowed by CORS. The default is the Next.js development server. |
 
-## 6. Source map
+## 6. Implementation map
 
-Primary source evidence:
+Responsibilities map to these modules in the Python application under `python-app/src/sportsneurd/`:
 
-- Feature definition/parser: `ncaabb/model/NcaaBbSeasonData.java`,
-  `ncaabb/persistence/NcaaBbSeasonDataCsvDao.java`.
-- Participant years/classes: `ncaabb/persistence/NcaaBbTournamentParticipantCsvDao.java`,
-  `framework/persistence/AbstractTournamentParticipantCsvDao.java`.
-- Sport-extension contracts and implementation: `framework/model/SeasonData.java`,
-  `framework/persistence/SeasonDataDao.java`,
-  `framework/persistence/AbstractSeasonDataCsvDao.java`,
-  `framework/service/AbstractNetworkService.java`,
-  `framework/service/AbstractNetworkTrainingService.java`,
-  `framework/service/NetworkRunnerPlugin.java`,
-  `ncaabb/service/NcaaBbNetworkTrainingService.java`,
-  `ncaabb/persistence/NcaaBbSeasonDataCsvDao.java`,
-  `ncaabb/service/NcaaBbTournamentRunnerService.java`.
-- Training and batch workflow: `framework/service/AbstractNetworkTrainingService.java`,
-  `framework/service/AbstractNetworkService.java`.
-- Network/backend and file/HTTP utilities: `framework/util/AbstractNetworkUtils.java`,
-  `framework/util/NetworkStructureGenerator.java`.
-- Tournament execution: `framework/service/AbstractTournamentRunnerService.java`,
-  `framework/service/AbstractNetworkRunnerPlugin.java`,
-  `ncaabb/service/NcaaBbTournamentRunnerService.java`,
-  `ncaabb/service/plugins`.
-- Model metadata and option enums: `framework/model/NetworkDescriptor.java`,
-  `framework/dto/NetworkDescriptorDto.java`, `framework/model/*Choice.java`.
-- Resource and artifact behavior: `resource/service/ResourceService.java`,
-  `resource/util/NetworkFileBasedPersister.java`.
-- Management: `resource/service/ManagementService.java`,
-  `framework/model/ManagementEvent.java`,
-  `framework/model/ManagementEventSummary.java`.
+- Feature definition/parser and participant years/classes: `sports/ncaabb/csv_repository.py`.
+- Domain types: `domain/models.py`, `domain/schemas.py`, `domain/layouts.py`.
+- Sport registry and sport modules: `sports/registry.py`, `sports/*/module.py`.
+- Training and batch workflow: `application/training.py`, `application/batch.py`.
+- Tournament execution: `application/tournament.py`.
+- Model metadata and option enums: `domain/models.py`.
+- Network/backend and file/HTTP utilities: `adapters/keras_backend.py`, `adapters/filesystem_resources.py`.
+- Resource and artifact behavior: `adapters/model_repository.py`, `adapters/filesystem_resources.py`.

@@ -6,9 +6,9 @@ and compatibility behavior. The intended production deployment is ONE
 application that serves both NCAA basketball and MLB, keeping their sport
 modules separate. Where the generic spec allows a single-sport deployment,
 the Python spec’s combined deployment is intentional.
-Create the Python app in a directory isolated from the existing Java app.
-Do not overwrite or refactor the Java implementation or edit the specs.
-Inspect the Java source when needed to resolve legacy behavior. If a
+Create the Python app in its own directory.
+Do not edit the specs.
+Read the docs/ specs for behavior. If a
 requirement remains materially ambiguous, report it rather than silently
 inventing behavior.
 Use test-first development for each feature: add a focused failing test,
@@ -22,7 +22,7 @@ Data rules:
   fixtures. Do not require production datasets to run tests.
 - Test training, evaluation, and tournament logic with synthetic data, controlled predictions, and fake backends. Before a tournament request runs inference, validate its configured inputs and fail without partial results if they do not match the declared contract.
   Implement the specified FastAPI/Keras application, persistence, APIs,
-  management events, and operations. Preserve the Java-compatible year
+  management events, and operations. Preserve the year
   manifests and API contracts. Persist qualifying models only; do not add
   unsaved-network routes, candidate saving, or in-memory network retention.
   Keep generic workflows sport-neutral and test both production modules plus

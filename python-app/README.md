@@ -2,8 +2,7 @@
 
 A FastAPI service that trains neural networks (Keras) on team season statistics
 and uses them to predict how far each team will go in a tournament. It supports
-NCAA basketball (`ncaabb`), MLB (`mlb`), and NFL (`nfl`). This is the Python port of the
-original Java application.
+NCAA basketball (`ncaabb`), MLB (`mlb`), and NFL (`nfl`).
 
 Run all commands from `python-app/`. Python 3.12 and `uv` are required.
 
@@ -193,7 +192,7 @@ The server works through these steps:
    `probability x (class index + tournamentDistanceFactor)`, so networks that
    expect a deeper tournament run produce higher scores.
 3. **Combine.** Each team's score is the **sum** of its distance scores across
-   all networks that were used, as in the original Java application. The
+   all networks that were used. The
    response carries the number used in an `X-Networks-Used` header.
    Because every team is scored by the same networks, summing and averaging
    rank the teams identically; only the reported number differs. Networks that
@@ -491,7 +490,7 @@ prints a persisted descriptor when a model qualifies, or the unsaved training
 report (`networkSaved: false`, with all of the run's metrics and confusion
 matrices) when training completes below the persistence threshold.
 
-Training and evaluation are separate phases, as in the Java application.
+Training and evaluation are separate phases.
 
 **Network layout.** `networkStructureAlgorithm` is required and is one of
 `HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, or `USER_DEFINED_RAND`.
