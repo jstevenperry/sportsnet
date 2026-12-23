@@ -8,6 +8,8 @@ import { ProcessList } from "@/components/ProcessList";
 import { RunForm } from "@/components/RunForm";
 import { RunTable } from "@/components/RunTable";
 import { config } from "@/lib/config";
+import { pickSportsneurdPort } from "@/lib/analytics-client";
+import { findIdlePort } from "@/lib/idle-port";
 import { scanPorts, startPolling } from "@/lib/scanner";
 import { requestShutdown } from "@/lib/shutdown-client";
 import { formatStartedAt } from "@/lib/status-client";
@@ -20,6 +22,7 @@ export default function Home() {
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(30000);
   const [selectedAnalyticsSport, setSelectedAnalyticsSport] = useState<string | null>(null);
+  const [selectedStartRun, setSelectedStartRun] = useState(false);
 
   useEffect(
     () =>
@@ -77,9 +80,25 @@ export default function Home() {
               setSelectedPort(port);
               setSelectedSport(null);
               setSelectedAnalyticsSport(null);
+              setSelectedStartRun(false);
               setShutdownMessage(null);
             }}
           />
+
+          <button
+            type="button"
+            className="sidebar-title-button"
+            aria-pressed={selectedStartRun}
+            onClick={() => {
+              setSelectedStartRun(true);
+              setSelectedPort(null);
+              setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
+              setShutdownMessage(null);
+            }}
+          >
+            START RUN
+          </button>
 
           <h2>Predictions</h2>
           <ul>
@@ -92,6 +111,7 @@ export default function Home() {
                     setSelectedSport(sport);
                     setSelectedAnalyticsSport(null);
                     setSelectedPort(null);
+                    setSelectedStartRun(false);
                     setShutdownMessage(null);
                   }}
                 >
@@ -112,6 +132,7 @@ export default function Home() {
                     setSelectedAnalyticsSport(sport);
                     setSelectedSport(null);
                     setSelectedPort(null);
+                    setSelectedStartRun(false);
                     setShutdownMessage(null);
                   }}
                 >
@@ -123,6 +144,15 @@ export default function Home() {
         </aside>
 
         <div className="detail">
+          {selectedStartRun && (
+            <RunForm
+              baseUrl={config.baseUrl}
+              metadataPort={pickSportsneurdPort(responders)}
+              sports={config.sports}
+              findTargetPort={() => findIdlePort(responders)}
+            />
+          )}
+
           {selectedSport && (
             <PredictionsView key={selectedSport} sport={selectedSport} />
           )}
@@ -137,7 +167,7 @@ export default function Home() {
             />
           )}
 
-          {!selectedSport && !selectedAnalyticsSport && !selected && (
+          {!selectedStartRun && !selectedSport && !selectedAnalyticsSport && !selected && (
             <p>Select a process to see its status.</p>
           )}
 
@@ -146,20 +176,13 @@ export default function Home() {
           )}
 
           {selected?.kind === "sportsneurd" && (
-            <>
-              <section>
-                <div className="status-heading">
-                  <h2>Status on port {selected.port}</h2>
-                  <span>
-                    <span className="pill-label">When started</span>{" "}
-                    <strong>{formatStartedAt(selected.status.startedAtMillis)}</strong>
-                  </span>
-                </div>
-                <RunTable
-                  runs={selected.status.runs}
-                  baseUrl={config.baseUrl}
-                  port={selected.port}
-                />
+            <section>
+              <div className="status-heading">
+                <h2>Status on port {selected.port}</h2>
+                <span>
+                  <span className="pill-label">When started</span>{" "}
+                  <strong>{formatStartedAt(selected.status.startedAtMillis)}</strong>
+                </span>
                 <button
                   type="button"
                   className="lcars-button"
@@ -168,20 +191,14 @@ export default function Home() {
                 >
                   Shut down process
                 </button>
-                {shutdownMessage && <p>{shutdownMessage}</p>}
-              </section>
-
-              {busy && (
-                <p>This process is busy. Wait for the run to finish before starting another.</p>
-              )}
-              <RunForm
-                key={selected.port}
+              </div>
+              {shutdownMessage && <p>{shutdownMessage}</p>}
+              <RunTable
+                runs={selected.status.runs}
                 baseUrl={config.baseUrl}
                 port={selected.port}
-                sports={config.sports}
-                busy={busy}
               />
-            </>
+            </section>
           )}
         </div>
       </div>

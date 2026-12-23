@@ -174,6 +174,26 @@ legend {
   color: var(--accent-text);
 }
 
+.panels > aside .sidebar-title-button {
+  display: inline-block;
+  width: auto;
+  margin: 0.75rem 0 0.4rem;
+  padding: 0.15rem 0.9rem;
+  border: none;
+  border-radius: 999px;
+  background: #ffcc99;
+  color: #000000;
+  font-family: var(--font-michroma), var(--font-oxanium), Arial, sans-serif;
+  font-size: 0.85rem;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+
+.panels > aside .sidebar-title-button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
 .detail {
   display: flex;
   flex-direction: column;
@@ -236,10 +256,25 @@ legend {
 .legend-toggle {
   margin-left: 0.75rem;
   padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid #ff9c00;
+  background: #ff9c00;
+  color: #000000;
   font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   vertical-align: middle;
+}
+
+.legend-toggle[data-active="true"] {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.legend-toggle:hover:not(:disabled) {
+  background: #9999ff;
+  border-color: #9999ff;
+  color: #000000;
 }
 
 .field-row {
@@ -625,6 +660,7 @@ button:disabled {
 
 .run-form fieldset {
   width: 100%;
+  padding: 0;
   align-items: flex-start;
   text-align: left;
 }
@@ -634,8 +670,58 @@ button:disabled {
   justify-content: flex-start;
 }
 
+.toggle-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.toggle-row .lcars-button {
+  margin-left: auto;
+}
+
+.year-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.year-header .legend-toggle {
+  margin-left: 0;
+}
+
+.optional-toggle {
+  display: inline-block;
+  margin: 0;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid #ff9c00;
+  border-radius: 999px;
+  background: #ff9c00;
+  color: #000000;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.optional-toggle[data-active="true"] {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.optional-toggle:hover:not(:disabled) {
+  background: #9999ff;
+  border-color: #9999ff;
+  color: #000000;
+}
+
 .run-form .field-row > label,
-.run-form legend {
+.run-form legend,
+.run-form .year-label {
   display: inline-block;
   white-space: nowrap;
   padding: 0.1rem 0.6rem;
@@ -693,6 +779,13 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.5rem;
+}
+
+.status-heading .lcars-button {
+  padding: 0.2rem 0.7rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .predictions-meta {
