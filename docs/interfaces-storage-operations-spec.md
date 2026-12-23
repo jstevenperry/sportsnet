@@ -20,7 +20,7 @@ The application exposes the NCAA basketball, MLB, NFL, and management APIs.
 Season data, properties, templates, and network artifacts use in-process
 repositories and services. Networks are discovered from their JSON manifests.
 
-The API MUST preserve the legacy route spelling and JSON field names specified
+The API MUST preserve the route spelling and JSON field names specified
 below. The handler MUST return a stable error body and status code; do not
 expose stack traces or backend internals.
 
@@ -30,7 +30,7 @@ expose stack traces or backend internals.
 |---|---|---|---|
 | `GET /ncaabb/networks` | None | `200`, persisted descriptor array | Return metadata only, not weights; sort deterministically. |
 | `GET /ncaabb/networks/summary` | None | `200`, summary object | Summarize the persisted descriptors without loading any model. Returns `sport`, `totalNetworks`, and four arrays sorted ascending: `networksByTrainingYear` and `networksByEvaluationYear` (`{year, networkCount}`; a network counts once for each distinct year it contains) and `networksByTrainingYears` and `networksByEvaluationYears` (`{years, networkCount}`; networks grouped by their exact set of years, so `[2016, 2017, 2022]` and `[2016, 2017, 2022, 2023]` are different groups). Declared before `/networks/{networkId}` so `summary` is not parsed as an ID. |
-| `GET /ncaabb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository. Invalid UUID is `400`; unknown ID returns the legacy empty optional with `200`. |
+| `GET /ncaabb/networks/{networkId}` | UUID path segment | `200`, descriptor or empty result | Read only from persistent repository. Invalid UUID is `400`; unknown ID returns an empty optional result with `200`. |
 | `POST /ncaabb/networks` | Network descriptor JSON | `200`, persisted trained descriptor or unsaved training report | Run one training request synchronously. Return the descriptor when the model is persisted after meeting the evaluation accuracy threshold; otherwise return the unsaved training report (§1.5 below), so every run reports its metrics, and retain no model. Invalid parameters are `400`; backend/repository failure is `500`. Do not report a model success when training failed. |
 | `POST /ncaabb/networks/batch` | Network descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor containing `batchTrainingRunId` | Assign the correlation/job ID before queuing work. The response MUST NOT race generation of the ID. Progress and terminal state are discoverable through `GET /status` (§1.8). |
 | `POST /ncaabb/simulations` | `{ "networkIds": [UUID, ...], "tournamentYear": integer }` | `200`, ranking or bracket CSV/text body with an `X-Networks-Used` header (count of networks actually scored, excluding dropped ones) | Reject absent year, unknown plugin year, malformed IDs, and invalid simulation requests. Emit start/end/exception events. |
@@ -72,7 +72,7 @@ the NCAA evaluation route.
 | `GET /mlb/trainingYears` | None | `200`, integer array | Return years declared by the MLB participant manifest that have usable labels and matching season inputs. |
 | `POST /mlb/networks/batch` | Descriptor with positive `numberOfBatchIterations` | `202`, accepted descriptor | Queue the batch and assign its correlation/job ID before work starts. |
 
-MLB's current source DTO does not add a different wire schema. The same
+The MLB DTO does not add a different wire schema. The same
 descriptor compatibility rules below apply, but the server resolves dimensions
 to 78 inputs and six outputs from the MLB module and rejects any mismatch.
 
@@ -99,7 +99,7 @@ other sports. Its identifiers and model manifests bind it to the NFL schema.
 
 ### 1.5 Network descriptor wire model
 
-The compatibility JSON model MUST recognize these legacy fields. Fields
+The compatibility JSON model MUST recognize these fields. Fields
 marked runtime/result are typically populated by the service; request
 validation MUST distinguish caller-controlled values from server-owned values.
 
@@ -118,26 +118,26 @@ validation MUST distinguish caller-controlled values from server-owned values.
 | `seed` | Optional integer. Omission selects a random integer from 0 through 1,099,511,627,776 inclusive for a single run and independently for each batch iteration. An explicit single-run seed is used directly; batch iteration seeds are the supplied seed plus the 1-based iteration number. Record the resolved seed. |
 | `shuffle` | Optional boolean, default `false`; when true, shuffle training rows each epoch using the resolved seed. |
 | `smoothTrainingData`, `smoothEvaluationData` | Optional independent booleans; override configured defaults for the corresponding dataset. Persist both resolved values in the model manifest. |
-| `networkType` | Sport/model type; NCAA legacy value is `NCAABB`. |
-| `whenTrained` | Legacy local date-time string format `yyyy-MM-dd HH:mm:ss`; replacement SHOULD use an unambiguous UTC timestamp in a versioned API. |
+| `networkType` | Sport/model type; NCAA value is `NCAABB`. |
+| `whenTrained` | Local date-time string format `yyyy-MM-dd HH:mm:ss`; replacement SHOULD use an unambiguous UTC timestamp in a versioned API. |
 | `networkSaved` | Whether artifact persistence completed. |
 | `realNetworkAccuracy` | Mean of accuracy, precision, recall, and F1, on 0–1 scale. |
 | `networkAccuracy`, `networkPrecision`, `networkRecall`, `networkF1Score` | Metrics on the evaluation data, each on 0–1 scale. They exist only when training reached `maxNetworkError` and the evaluation phase ran. |
-| `trainingError` | Legacy `1 - recall`, scored on the **training data**, at the epoch where training stopped. This is the value compared with `maxNetworkError`. It is stored with the model and never recomputed: re-evaluating a model on another year updates the evaluation metrics but leaves `trainingError` unchanged. |
-| `networkPerformanceThreshold` | Request threshold, percent in `[0, 100]`, default `51`. Response reports also emit legacy `networkThreshold` with the same resolved value. |
+| `trainingError` | `1 - recall`, scored on the **training data**, at the epoch where training stopped. This is the value compared with `maxNetworkError`. It is stored with the model and never recomputed: re-evaluating a model on another year updates the evaluation metrics but leaves `trainingError` unchanged. |
+| `networkPerformanceThreshold` | Request threshold, percent in `[0, 100]`, default `51`. Response reports also emit `networkThreshold` with the same resolved value. |
 | `networkStructureAlgorithm`, `numberOfHiddenLayers` | `networkStructureAlgorithm` is required (`HOUR_GLASS`, `TAPERED_TREE`, `USER_DEFINED`, `USER_DEFINED_RAND`; no default). `numberOfHiddenLayers` defaults to `11` when omitted and is `>= 3` for `HOUR_GLASS` and `TAPERED_TREE`, ignored for the `USER_DEFINED` algorithms. Violations return `400`. |
 | `numberOfBatchIterations`, `batchTrainingRunId` | Batch size and correlation ID. |
 | `confusionMatrixCsv` | Stable confusion-matrix CSV (header `Actual\Predicted,<classes>`, one row per actual class) scored on the **evaluation data**. |
 | `trainingAccuracy`, `trainingPrecision`, `trainingRecall`, `trainingF1Score`, `realTrainingAccuracy`, `trainingConfusionMatrixCsv` | The same metrics and confusion matrix scored on the **training data** at the epoch where training stopped (`trainingError = 1 - trainingRecall`). |
 
-Additional legacy DTO fields and constraints:
+Additional DTO fields and constraints:
 
 - `realNetworkAccuracy` is derived from the four metric fields; never accept a
   contradictory client value as authoritative.
 - The request accepts only `networkPerformanceThreshold`. When it is absent,
   the validated configuration default is used. Responses emit the resolved
-  value in both `networkPerformanceThreshold` and legacy `networkThreshold`.
-- `whenTrained` is a local-time string without an offset in the legacy format.
+  value in both `networkPerformanceThreshold` and `networkThreshold`.
+- `whenTrained` is a local-time string without an offset, in the format above.
   New persistence MUST use UTC/offset-aware time; compatibility formatting
   must not change the stored instant.
 - Server-generated outputs include UUIDs, resolved dimensions/layout, metrics,
@@ -149,8 +149,8 @@ Additional legacy DTO fields and constraints:
 
 ### 1.6 Management API
 
-The management API remains available at `/management`; the `ManagementService`
-becomes an in-process service used by training, batch, save, evaluation, and
+The management API is available at `/management`; management event recording is
+an in-process service used by training, batch, save, evaluation, and
 tournament workflows as well as by these routes.
 
 | Method and path | Request/query | Successful response |
@@ -168,12 +168,12 @@ An event body includes:
 `hostName`, `message`, and `additionalContext`. Require a valid event type and
 non-empty host name when accepting externally posted events. Internally, the
 application MUST generate consistent host/service identity and event time.
-The legacy DTO also exposes computed `systemTimestamp` formatted as
+The event DTO also exposes computed `systemTimestamp` formatted as
 `MM-dd-yyyy HH:mm:ss` in the host's local time zone. The v1 compatibility
 response preserves this field; a versioned API SHOULD expose an additional
 unambiguous UTC timestamp.
 
-Supported event types from source:
+Supported event types:
 
 `TRAIN_NETWORK_START`, `TRAIN_NETWORK_END`, `TRAIN_NETWORK_BATCH_START`,
 `TRAIN_NETWORK_BATCH_ITERATION_END`, `TRAIN_NETWORK_BATCH_END`,
@@ -209,9 +209,7 @@ Search semantics MUST be the intersection (AND) of all supplied filters.
 Management event types are a set of accepted values. Sort by creation time;
 `mostRecentN` MUST be positive when supplied and selects the latest N matching
 events. Search MUST NOT silently discard lifecycle events merely because they
-lack a model descriptor or training timestamp. The legacy implementation does
-discard such events; correcting that behavior is required for useful
-start/end/failure event search.
+lack a model descriptor or training timestamp.
 
 Each summary is grouped by correlation ID and includes:
 
@@ -222,7 +220,7 @@ Each summary is grouped by correlation ID and includes:
 - lowest/highest network report for each reported metric (by `networkId`);
 - fastest/slowest iteration event.
 
-The legacy summary wire field names are `serviceId`, `correlationId`, `sport`,
+The summary wire field names are `serviceId`, `correlationId`, `sport`,
 `hostName`, `numberOfEvents`, `numberOfSavedNetworks`, `status`, `whenStarted`,
 `whenFinished`; `totalBatchIterationTime`; `totalNetworkAccuracy`,
 `totalNetworkPrecision`, `totalNetworkRecall`, `totalF1Score`,
@@ -238,8 +236,8 @@ The legacy summary wire field names are `serviceId`, `correlationId`, `sport`,
 
 All average denominators MUST be the count of eligible values for that metric,
 not the count of unrelated events. Define stable tie behavior, null handling,
-zero-event behavior, and start/finish/status derivation. Test them. The legacy
-summary DTO exposes computed average fields and extrema; it does not justify
+zero-event behavior, and start/finish/status derivation. Test them. The summary
+DTO exposes computed average fields and extrema; it does not justify
 using event count as denominator when some events have no metrics.
 
 ### 1.7 Error mapping
@@ -430,10 +428,10 @@ identity matches its manifest.
 The SQLite database defaults to `SPORTSNET_RESOURCE_ROOT/events.sqlite` and
 MAY be overridden with `SPORTSNET_EVENT_DATABASE`. It stores management events
 only. It
-MUST NOT contain model descriptors, network reports, or model metadata. Legacy
+MUST NOT contain model descriptors, network reports, or model metadata. Old
 `networkDescriptor` keys in old event rows are ignored on read.
 
-Existing artifacts are DL4J `.zip` archives with an embedded
+Existing artifacts are zip archives with an embedded
 `network.parameters` descriptor and JSON indexes in a separate directory. These may be
 retained read-only as archives; the new app MUST NOT claim to load them in a
 different framework. Network file names may change. If existing file-backed
@@ -442,7 +440,7 @@ strategy.
 
 ### 2.3 Event repository
 
-The source management cache is bounded at 100,000 events and has no active
+The management event cache is bounded at 100,000 events and has no active
 expiration policy configured; indexes are maintained separately in memory.
 New management events MUST NOT be written to the event store. Events persisted
 by earlier runs remain in the store and stay readable through the routes in
@@ -456,8 +454,7 @@ ordering by timestamp plus a stable ID tie-breaker.
 
 ### 3.1 Configuration
 
-The legacy YAML defines port 8287, NCAA URI `/ncaabb`, multipart limits,
-Jackson serialization, and actuator settings. The unified runtime uses
+The defaults are port 8287, NCAA URI `/ncaabb`, and multipart limits. The unified runtime uses
 in-process resource repositories and the durable management-event store.
 
 Use environment variables, a validated configuration file, or both. Required
@@ -554,14 +551,14 @@ so.
 The application MUST follow these contracts consistently across all sport
 applications:
 
-1. Unknown `GET /ncaabb/networks/{id}` returns `200` with the legacy empty
-   optional result. Invalid UUID input remains `400`.
+1. Unknown `GET /ncaabb/networks/{id}` returns `200` with the empty optional
+   result. Invalid UUID input remains `400`.
 2. `networkPerformanceThreshold` is canonical; if absent, accept
    `networkThreshold`, then the configured default. If both are present,
-   canonical wins. Return both legacy fields with the resolved value.
-   Model artifacts use the replacement's internal format; DL4J loading is not
-   supported.
-3. If training completes without meeting both the legacy early-stop condition
+   canonical wins. Return both fields with the resolved value.
+   Model artifacts use the application's internal format; archives or weights
+   produced by the previous runtime are not loadable by this application.
+3. If training completes without meeting both the early-stop condition
    (training-data error below `maxNetworkError`) and the performance threshold
    (evaluation accuracy × 100), the single-training endpoint returns
    `200` with an unsaved training report (`networkSaved: false`) carrying
@@ -578,7 +575,7 @@ applications:
    earlier runs remain readable and are not expired by default.
 5. Only the 2024 ranking plugin is enabled by default. Other plugin classes
    remain inactive unless explicitly enabled with data and fixtures.
-6. Preserve smoothing off by default, legacy smoothing multiplicities when
+6. Preserve smoothing off by default, smoothing multiplicities when
    enabled, ranking CSV header/precision, and bracket formatting/tie policy
    documented in the domain specification. Ranking ties sort by canonical
    team name ascending. Model prediction ties select the lowest class index.

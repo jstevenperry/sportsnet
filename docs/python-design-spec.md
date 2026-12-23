@@ -17,7 +17,7 @@ runtime behavior, and test-first implementation sequence. If a Python
 implementation choice conflicts with a domain or wire contract in those
 documents, the domain or wire contract wins unless this document explicitly
 defines a safer, versioned replacement behavior. The implementation is a
-new application, not a port that imports or wraps the Java implementation.
+new application, not a port that imports or wraps any other implementation.
 
 The application MUST:
 
@@ -174,7 +174,7 @@ Rules:
 
 Define typed domain records/protocols for at least:
 
-- `SeasonData` (matching the Java domain type): stable sport identifier, year,
+- `SeasonData` (domain type): stable sport identifier, year,
   canonical team name, and a
   finite ordered feature vector;
 - `TournamentParticipant`: year, canonicalizable team name, and an integer
@@ -192,8 +192,7 @@ Define typed domain records/protocols for at least:
   persisted model;
 - `ModelHandle`: a successfully loaded persisted model plus its descriptor,
   manifest, and fitted preprocessor;
-- `ManagementEvent` and `ManagementEventSummary` (matching the Java domain
-  types): typed, validated domain values.
+- `ManagementEvent` and `ManagementEventSummary` (domain types): typed, validated domain values.
 
 Use immutable dataclasses (or equivalent immutable models) for records that
 cross service boundaries. Convert NumPy values to ordinary finite Python
@@ -331,17 +330,16 @@ The standard categorical-classification profile MUST use:
 - L2 regularization only when resolved configuration requests it.
 
 Validate activation/loss/output combinations before constructing a model.
-Reject unsupported legacy enum values rather than silently mapping them to a
+Reject unsupported enum values rather than silently mapping them to a
 default. Provide an explicit, unit-tested compatibility mapping for every
-legacy option the API claims to accept.
+option the API claims to accept.
 
 Training MUST be controlled one epoch at a time by the application service.
 Each epoch call MUST use the complete training set exactly once, with Keras
 internal shuffling disabled; deterministic shuffling, if enabled, is prepared
 by the application using the recorded seed.
 
-Training and evaluation are two distinct phases, matching the legacy
-implementation:
+Training and evaluation are two distinct phases:
 
 1. **Training phase.** At each configured `networkEvaluationIndex` interval (and
    at the final epoch), the service scores the network on the **training data
@@ -395,7 +393,7 @@ data*.
 | Term | Definition | Data | Used for |
 | --- | --- | --- | --- |
 | `training_loss` | Keras per-epoch cross-entropy loss, the quantity backpropagation minimizes. Not a rate; not comparable to `maxNetworkError`. | training | Diagnostics only |
-| `training_error` | `1 - macro recall` of the network's predictions on the training data (the legacy `computeNetworkError`). 0 means every outcome category is right on the training games. | training | Early stop: stop when strictly `< maxNetworkError` |
+| `training_error` | `1 - macro recall` of the network's predictions on the training data. 0 means every outcome category is right on the training games. | training | Early stop: stop when strictly `< maxNetworkError` |
 | `training_accuracy` | Fraction of training rows predicted correctly. | training | Diagnostics |
 | `eval_error`, `eval_accuracy`, `eval_precision`, `eval_recall`, `eval_f1` | Canonical metrics on the evaluation data; `eval_error = 1 - eval_recall`. | evaluation | Persist when `eval_accuracy * 100 >= networkPerformanceThreshold` |
 | `eval_composite_percent` | Mean of eval accuracy, precision, recall, F1, times 100. | evaluation | Diagnostic |
@@ -450,8 +448,7 @@ Implement metrics in pure Python/NumPy, not Keras defaults:
 - `realNetworkAccuracy` is the arithmetic mean of accuracy, precision,
   recall, and F1;
 - the early-stop condition is `1 - recall < maxNetworkError`, where recall is
-  the macro recall of the network scored on the **training data**, as in the
-  legacy implementation. It is kept separate from the accuracy save threshold,
+  the macro recall of the network scored on the **training data**. It is kept separate from the accuracy save threshold,
   which is computed from the **evaluation data**.
 
 The threshold is a percent in `[0,100]`; persist when and only when early-stop
@@ -480,7 +477,7 @@ Keras mappings MUST be explicit and tested. Unsupported/semantically
 incompatible choices such as a loss/activation pair invalid for the selected
 classification schema MUST fail validation before allocating a model. Store
 the canonical resolved Keras identifiers and relevant numeric values rather
-than only legacy strings.
+than only strings.
 
 ## 6. Training, persistence, and batch behavior
 
@@ -562,8 +559,8 @@ unknown-version, mismatched, or unsupported artifacts with typed errors.
 Listing MUST read only JSON manifests and MUST NOT load model weights. Unreadable
 or mismatched manifests are skipped individually.
 
-Legacy DL4J archives are not loadable by this application; do not claim
-compatibility or mutate them. Legacy `Networks/descriptor-index.sqlite` files
+Archives or weights produced by the previous runtime are not loadable by this
+application; do not claim compatibility or mutate them. `Networks/descriptor-index.sqlite` files
 are obsolete and unused.
 
 ### 6.3 Bounded batch jobs
@@ -593,7 +590,7 @@ When the request omits a seed, choose a random integer from 0 through 1,099,511,
 inclusive for each single run or batch iteration. Repeats are permitted.
 An explicit seed is used directly for a single run and incremented by the
 1-based iteration number for batch runs. Record the resolved seed.
-For seeds beyond NumPy's 32-bit legacy seed range, derive a compatible backend
+For seeds beyond NumPy's 32-bit seed range, derive a compatible backend
 seed from the full run seed while retaining the full seed for layout, shuffling,
 and Keras initializer randomness.
 
@@ -644,14 +641,14 @@ results.
 Implement all management routes, filter-intersection semantics, repeated
 event-type set semantics, deterministic ordering, positive `mostRecentN`,
 summary grouping, eligible metric denominators, extrema and tie rules, status
-derivation, and legacy field names from the interfaces/storage spec. Lifecycle
+derivation, and field names from the interfaces/storage spec. Lifecycle
 events without model descriptors remain searchable. Do not persist secrets,
 credentials, full model bytes, or entire large CSV rows in event context.
 
 ### 7.3 Configuration and observability
 
 Validate configuration during application startup before reporting ready.
-Expose only redacted diagnostics. Required settings and legacy defaults are
+Expose only redacted diagnostics. Required settings and defaults are
 listed in the system/domain and interfaces/storage specs; every chosen
 replacement default MUST be recorded in the sample configuration and covered
 by default/invalid-config tests.
@@ -704,7 +701,7 @@ serialize domain dataclasses or NumPy arrays implicitly.
 |---|---|
 | `GET /ncaabb/networks` | `200`, persisted descriptor metadata only; deterministic order. |
 | `GET /ncaabb/networks/summary` | `200`; counts of persisted networks overall, per single training/evaluation year, and per exact training/evaluation year set (computed from descriptors by `application/network_summary.py`). Route is declared before `/networks/{networkId}`. |
-| `GET /ncaabb/networks/{networkId}` | UUID validation; persisted lookup only; unknown ID returns the legacy empty optional with `200`. |
+| `GET /ncaabb/networks/{networkId}` | UUID validation; persisted lookup only; unknown ID returns the empty optional result with `200`. |
 | `POST /ncaabb/networks` | Synchronous bounded training; `200` with a persisted trained descriptor, or an unsaved training report (`networkSaved: false`, with every training-data metric and confusion matrix and, when the evaluation phase ran, every evaluation-data metric and confusion matrix) if training completes without meeting persistence criteria. The latter is not an error and does not retain a model. |
 | `POST /ncaabb/networks/batch` | Bounded async acceptance; `202` with job/correlation ID assigned before queueing. |
 | `POST /ncaabb/simulations` | `{networkIds, tournamentYear}` request; deterministic plugin-defined CSV/text response; reject invalid/empty ID lists unless a documented default-selection policy is configured. |
@@ -713,7 +710,7 @@ serialize domain dataclasses or NumPy arrays implicitly.
 | `GET /ncaabb/evaluate/networks/{networkId}/{evaluationYear}` | Persisted model evaluation with saved training preprocessor. |
 | `GET /mlb/networks` | `200`, persisted descriptor metadata only. |
 | `GET /mlb/networks/summary` | `200`; counts of persisted networks overall, per single training/evaluation year, and per exact training/evaluation year set (computed from descriptors by `application/network_summary.py`). Route is declared before `/networks/{networkId}`. |
-| `GET /mlb/networks/{networkId}` | Persisted lookup only; unknown ID returns the legacy empty optional with `200`. |
+| `GET /mlb/networks/{networkId}` | Persisted lookup only; unknown ID returns the empty optional result with `200`. |
 | `POST /mlb/networks` | Synchronous bounded training; `200` with a persisted descriptor or the unsaved training report if completed below threshold. Persist only qualifying results. |
 | `POST /mlb/networks/batch` | Bounded async acceptance; `202` and assigned job/correlation ID. |
 | `POST /mlb/simulations` | MLB plugin-defined text response; currently enabled years are 2009 and 2023, output type `TEAM_RANKING`. |
@@ -737,10 +734,10 @@ serialize domain dataclasses or NumPy arrays implicitly.
 
 Unknown query parameters SHOULD be rejected.
 
-Preserve legacy descriptor JSON field names, types, threshold precedence,
+Preserve descriptor JSON field names, types, threshold precedence,
 timestamps at compatibility boundaries, stable confusion-matrix CSV, and
 event/summary names specified in the interface/storage spec. Resolve
-`networkPerformanceThreshold`, then configuration; return both legacy
+`networkPerformanceThreshold`, then configuration; return both
 threshold fields with the resolved value. Generate UUIDs, dimensions,
 timestamps, metrics, saved state, and resolved architecture server-side.
 
@@ -750,7 +747,7 @@ not an error response. Backend or repository failures remain errors and MUST
 NOT be represented as `null`.
 
 Map validation/schema/enum/path UUID/year errors to `400`; unknown required
-models/files to `404` except the explicit legacy empty-optional lookup; storage,
+models/files to `404` except the explicit empty-optional lookup; storage,
 Keras, corruption, and unexpected failures to `500`; accepted batch to `202`;
 created durable event to `201`. Use one stable JSON error schema, for example
 `{"code": "...", "message": "...", "correlationId": "..."}`. Do not expose
@@ -774,8 +771,7 @@ years), before any model artifact is loaded and before scoring begins: log one
 summary with requested, eligible, and dropped counts rather than one log per
 drop, and load and score only the remaining networks. If no network remains
 eligible, log and return an explicit "no valid networks available" failure.
-Year eligibility mirrors the legacy
-`isValidYearForTournamentPrediction`: a model MUST be skipped (warning event,
+Year eligibility: a model MUST be skipped (warning event,
 no inference) if the tournament year is in its manifest `trainingYears`, if its
 training and evaluation years overlap, or, unless
 `allow.evaluation.years.for.prediction` is enabled (default `false`), if the
@@ -937,7 +933,7 @@ integration layers.
   updates;
 - finite prediction shape `(row_count, class_count)` and valid class order;
 - `.keras` save/load roundtrip through a fresh adapter instance with
-  prediction parity within an explicit tolerance;
+  prediction agreement within an explicit tolerance;
 - manifest completeness and runtime-version compatibility checks;
 - tiny deterministic synthetic end-to-end train/evaluate/save/reload/predict.
 
@@ -955,7 +951,7 @@ labels/predictions.
   while backend/repository failures return errors and never expose an
   unpersisted descriptor or model;
 - assert resource access uses in-process repositories;
-- assert unknown persisted lookup's legacy empty result, invalid UUID/year/
+- assert unknown persisted lookup's empty result, invalid UUID/year/
   enum errors, stable error body, and no traceback/path/credential leakage;
 - assert batch response includes an ID before work can finish and that events
   have the same ID;
@@ -1024,11 +1020,11 @@ the next is started:
 8. **Operational hardening:** validated sample configuration, redacted
    diagnostics, structured logging, readiness, bounded concurrency, graceful
    shutdown, artifact recovery, and clean deployment tests.
-9. **Parity and data migration:** on an authorized copy of real data, compare
+9. **Comparison and data migration:** on an authorized copy of real data, compare
    deterministic parsing, feature rows, layouts, metrics, and simulation
    output. Measure expected differences from train-only normalization and
-   Keras/runtime changes; do not write into live Java artifact directories.
-   Retrain models because DL4J weights are not portable by default.
+   Keras/runtime changes; do not write into live model artifact directories.
+   Retrain models because weights produced by the previous runtime are not portable by default.
 10. **Release gate:** install from the lockfile in a clean environment and
     pass all required checks below.
 

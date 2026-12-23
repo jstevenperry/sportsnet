@@ -15,8 +15,8 @@ with [the master specification](design-spec.md).
    orchestration tests.
 4. Run filesystem/database and real ML-backend integration tests separately;
    they MUST be runnable in CI and have documented resource requirements.
-5. Tests MUST cover defects corrected by this specification and each specified
-   difference from legacy behavior.
+5. Tests MUST cover the defects corrected by this specification and every
+   specified behavior.
 6. Assert exact values and output shapes where the specification defines them;
    do not substitute “request succeeded” for required semantic checks.
 7. Identifiers chosen at code-generation time (types, functions, parameters,
@@ -172,7 +172,7 @@ schemas:
 Real-backend end-to-end tests MUST train on a tiny deterministic synthetic
 dataset, evaluate on the separate evaluation examples, save, reload in a fresh adapter
 instance, and predict. They MUST assert dimensions, finite metrics, manifest
-completeness, and prediction parity within an explicitly configured tolerance.
+completeness, and prediction agreement within an explicitly configured tolerance.
 Do not assert that a random model meets a high performance threshold; test
 threshold logic with a controlled fake backend and test numeric metrics with
 known labels/predictions.
@@ -241,7 +241,7 @@ Additional required checks:
 - NCAA, MLB, NFL, and management routes remain reachable under configured base
   paths in their respective selected application targets;
 - a separately selected sport target does not activate other sport routes;
-- descriptor input/output snapshots contain legacy JSON field names and types;
+- descriptor input/output snapshots contain JSON field names and types;
 - UUID, enum, year, and numeric validation map to `400`; unknown resources map
   to the specified `404`/empty compatibility choice; persistence/backend failures
   never return success-shaped bodies;
@@ -271,7 +271,7 @@ In a clean environment:
 8. verify shutdown leaves no partial artifact and follows the configured
    batch drain/cancellation policy.
 
-## 3. Golden fixtures and parity protocol
+## 3. Golden fixtures and comparison protocol
 
 Create version-controlled fixtures containing:
 
@@ -292,7 +292,7 @@ Create version-controlled fixtures containing:
 - sample management lifecycle events with missing optional metrics and tied
   timestamps.
 
-For source-parity-sensitive behavior, record the Java version/build and
+For deterministic behavior, record the runtime version/build and
 configuration that generated each golden output. Compare the replacement
 with:
 
@@ -302,18 +302,18 @@ with:
 - tournament eligibility, per-model score, aggregate ranking, ties, and CSV;
 - descriptor wire JSON and event-summary schema.
 
-Never compare stochastic training weights or claim model-score parity merely
+Never compare stochastic training weights or claim model-score equivalence merely
 because both implementations use the same seed. Different runtimes, kernels,
 initializers, and optimizer implementations can yield different weights.
 Compare deterministic data transformations and controlled predictions first;
-then measure model-level parity over repeated seeds and report tolerance and
-distribution. The train-only normalization correction is expected to change
-legacy evaluation/tournament results and MUST be measured separately, not
+then measure model-level agreement over repeated seeds and report tolerance and
+distribution. The train-only normalization rule is expected to change
+evaluation and tournament results and MUST be measured separately, not
 hidden by recalibrating the fixture.
 
-If source code fails or cannot be executed for a legacy golden case, record
+If a golden case cannot be generated, record
 the failing input, observed exception/ambiguity, and replacement behavior
-specified here. Do not fabricate a legacy expected output.
+specified here. Do not fabricate an expected output.
 
 ## 4. Migration sequence
 
@@ -329,7 +329,7 @@ specified here. Do not fabricate a legacy expected output.
     to pass before adding an ML backend.
 3. **Implement repository and adapter contracts.** Add filesystem/database
     repositories, artifact manifests, backend adapter, fake adapter, and
-    conformance suite. Keep legacy DL4J archives read-only unless a separately
+    conformance suite. Keep existing model archives read-only unless a separately
     tested import tool is included.
 4. **Implement application workflows.** Add model lifecycle, evaluation,
     batch, tournament execution, and management events/services; prove them
@@ -338,12 +338,13 @@ specified here. Do not fabricate a legacy expected output.
 6. **Run shadow comparison.** On an authorized copy of real input data, compare
     data rows, feature vectors, layout resolution, metrics, and simulation
     outputs. Keep inference/training runs isolated; never write replacement
-    artifacts into the live legacy model directory.
-7. **Rebuild models.** Since DL4J weights are not portable by default, retrain
+    artifacts into the live model artifact directory.
+7. **Rebuild models.** Since weights produced by the previous runtime are not
+    portable by default, retrain
     with recorded seeds/configuration or keep old archives accessible only to
-    the legacy runtime. Evaluate on separate evaluation years and document metric shifts.
+    the runtime that produced them. Evaluate on separate evaluation years and document metric shifts.
 8. **Cut over with rollback.** Back up source data, event history, indexes,
-    and legacy artifacts. Deploy the new app separately, validate readiness
+    and existing model artifacts. Deploy the new app separately, validate readiness
     and smoke tests, switch traffic after they pass, and retain a tested
     rollback path.
 9. **Verify operational ownership.** Confirm the unified application owns
@@ -369,5 +370,5 @@ The replacement is ready for production only when all gates pass:
 - deterministic simulation output matches the specified fixtures;
 - startup, readiness, bounded concurrency, graceful shutdown, and rollback
   are demonstrated in a clean deployment environment;
-- any observed parity differences are measured and documented alongside
+- any observed comparison differences are measured and documented alongside
   expected behavior and test coverage.
