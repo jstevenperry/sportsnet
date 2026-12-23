@@ -18,7 +18,7 @@ from sportsneurd.status import Outcome, RunType
 
 API_KEY = "secret-key-123"
 TODAY = date(2026, 12, 21)
-ODDS_FILE = "TheOddsAPI_20261221.json"
+ODDS_PREFIX = "TheOddsAPI_20261221_"
 SPORTS_BODY = json.dumps(
     [
         {"key": "basketball_nba", "title": "NBA"},
@@ -86,16 +86,12 @@ def _service(
     )
 
 
-def _odds_path(root: Path, sport: str = "NBA") -> Path:
-    return root / sport / "data" / "odds" / ODDS_FILE
+def _odds_path(root: Path, sport: str = "NBA", sequence: int = 1) -> Path:
+    return root / sport / "data" / "odds" / f"{ODDS_PREFIX}{sequence:03d}.json"
 
 
 def _pretty(body: bytes) -> bytes:
     return (json.dumps(json.loads(body), indent=2, ensure_ascii=False) + "\n").encode()
-
-
-def _archive_dir(root: Path, sport: str = "NBA") -> Path:
-    return _odds_path(root, sport).parent / "archive"
 
 
 def _odds_body(last_update: str) -> bytes:
@@ -195,10 +191,10 @@ def test_empty_odds_response_keeps_existing_odds_file(tmp_path: Path) -> None:
 
     assert result.outcome is Outcome.COMPLETED
     assert _odds_path(tmp_path).read_bytes() == existing
-    assert not _archive_dir(tmp_path).exists()
+    assert not _odds_path(tmp_path, sequence=2).exists()
 
 
-def test_newer_last_update_replaces_file_and_archives_the_old_one(
+def test_newer_last_update_is_written_as_next_sequence_and_keeps_old_file(
     tmp_path: Path,
 ) -> None:
     old = _odds_body("2026-12-22T10:00:00Z")
@@ -208,12 +204,11 @@ def test_newer_last_update_replaces_file_and_archives_the_old_one(
 
     _service(tmp_path, FakeApi(odds=new)).download("NBA")
 
-    assert _odds_path(tmp_path).read_bytes() == _pretty(new)
-    archived = list(_archive_dir(tmp_path).glob("TheOddsAPI_20261221_*.json"))
-    assert [path.read_bytes() for path in archived] == [old]
+    assert _odds_path(tmp_path).read_bytes() == old
+    assert _odds_path(tmp_path, sequence=2).read_bytes() == _pretty(new)
 
 
-def test_last_update_not_newer_than_file_keeps_existing_file(tmp_path: Path) -> None:
+def test_last_update_not_newer_than_latest_file_writes_nothing(tmp_path: Path) -> None:
     existing = _odds_body("2026-12-22T15:00:00Z")
     _odds_path(tmp_path).parent.mkdir(parents=True)
     _odds_path(tmp_path).write_bytes(existing)
@@ -221,7 +216,7 @@ def test_last_update_not_newer_than_file_keeps_existing_file(tmp_path: Path) -> 
     _service(tmp_path, FakeApi(odds=_odds_body("2026-12-22T10:00:00Z"))).download("NBA")
 
     assert _odds_path(tmp_path).read_bytes() == existing
-    assert not _archive_dir(tmp_path).exists()
+    assert not _odds_path(tmp_path, sequence=2).exists()
 
 
 def test_last_update_below_event_level_counts_for_replacement(tmp_path: Path) -> None:
@@ -232,7 +227,19 @@ def test_last_update_below_event_level_counts_for_replacement(tmp_path: Path) ->
 
     _service(tmp_path, FakeApi(odds=new)).download("NBA")
 
-    assert _odds_path(tmp_path).read_bytes() == _pretty(new)
+    assert _odds_path(tmp_path, sequence=2).read_bytes() == _pretty(new)
+
+
+def test_each_download_continues_the_day_sequence(tmp_path: Path) -> None:
+    _odds_path(tmp_path).parent.mkdir(parents=True)
+    _odds_path(tmp_path).write_bytes(_odds_body("2026-12-22T10:00:00Z"))
+    _odds_path(tmp_path, sequence=2).write_bytes(_odds_body("2026-12-22T12:00:00Z"))
+
+    _service(tmp_path, FakeApi(odds=_odds_body("2026-12-22T15:00:00Z"))).download("NBA")
+
+    assert _odds_path(tmp_path, sequence=3).read_bytes() == _pretty(
+        _odds_body("2026-12-22T15:00:00Z")
+    )
 
 
 def test_http_error_writes_no_file_and_does_not_expose_the_key(tmp_path: Path) -> None:

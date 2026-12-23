@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ from sportsneurd.domain.errors import ValidationError
 FINAL_STATE = "final"
 DEFAULT_LOOKBACK_DAYS = 7
 ODDS_FILE_PATTERN = "TheOddsAPI_*.json"
+ODDS_FILE_DATE = re.compile(r"TheOddsAPI_(\d{8})")
 ODDS_BOOKMAKER = "draftkings"
 ODDS_MARKET = "h2h"
 # Balldontlie game dates are Eastern, while The Odds API commence_time is UTC.
@@ -35,8 +37,10 @@ def predictions_source(
     def schedule(sport: str, lookback_days: int) -> dict[str, object]:
         normalize = canonical_team.get(sport.upper(), _identity)
         sport_data = Path(data_root(sport))
-        h2h = load_h2h(sport_data / "odds", normalize)
-        return load_schedule(sport_data, today(), lookback_days, normalize, h2h)
+        current = today()
+        since = current - timedelta(days=max(lookback_days - 1, 0))
+        h2h = load_h2h(sport_data / "odds", normalize, since)
+        return load_schedule(sport_data, current, lookback_days, normalize, h2h)
 
     return schedule
 
@@ -44,16 +48,19 @@ def predictions_source(
 def load_h2h(
     odds_dir: Path,
     canonical_team: Callable[[str], str] = _identity,
+    since: date | None = None,
 ) -> H2hPrices:
     """Return DraftKings h2h prices keyed by (Eastern game date, home, away).
 
     Each game uses the newest odds snapshot that lists it with a usable price.
-    A missing folder gives no prices.
+    Files dated before ``since`` are skipped. A missing folder gives no prices.
     """
     prices: H2hPrices = {}
     if not odds_dir.is_dir():
         return prices
     for path in sorted(odds_dir.glob(ODDS_FILE_PATTERN), reverse=True):
+        if not _dated_on_or_after(path, since):
+            continue
         try:
             events = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -63,6 +70,15 @@ def load_h2h(
             if entry is not None:
                 prices.setdefault(entry[0], entry[1])
     return prices
+
+
+def _dated_on_or_after(path: Path, since: date | None) -> bool:
+    if since is None:
+        return True
+    match = ODDS_FILE_DATE.match(path.name)
+    if match is None:
+        return False
+    return datetime.strptime(match.group(1), "%Y%m%d").date() >= since
 
 
 def _h2h_entry(

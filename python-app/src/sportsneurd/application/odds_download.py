@@ -112,32 +112,44 @@ class OddsDownloadService:
         if odds_key is None or odds_key not in self._sport_keys():
             return Outcome.FAILED, f"NO ODDS SPORT KEY FOR {code}"
 
-        path = self._odds_path(code)
+        path = self._next_odds_path(code)
         _, events = self._get(f"/v4/sports/{odds_key}/odds", dict(ODDS_REQUEST_PARAMS))
-        if path.exists():
-            current = latest_update(_parse_list(path.read_bytes(), path.name))
+        latest = self._latest_odds_path(code)
+        if latest is not None:
+            current = latest_update(_parse_list(latest.read_bytes(), latest.name))
             incoming = latest_update(events)
             if current is not None and (incoming is None or incoming <= current):
                 return Outcome.COMPLETED, (
-                    f"Kept existing odds file {path.name}; the response is not newer."
+                    f"Kept existing odds file {latest.name}; the response is not newer."
                 )
-            self._archive(path)
-        if not events:
-            _write_atomic(path, _pretty(events))
-            return Outcome.COMPLETED, NO_ODDS_AVAILABLE
         _write_atomic(path, _pretty(events))
+        if not events:
+            return Outcome.COMPLETED, NO_ODDS_AVAILABLE
         return (
             Outcome.COMPLETED,
             f"Finished. {len(events)} events written to {path.name}.",
         )
 
-    def _archive(self, path: Path) -> None:
-        archive_dir = path.parent / "archive"
-        archive_dir.mkdir(exist_ok=True)
-        stamp = datetime.now(CENTRAL_TIME).strftime("%H%M%S")
-        (archive_dir / f"{path.stem}_{stamp}{path.suffix}").write_bytes(
-            path.read_bytes()
-        )
+    def _odds_files_today(self, code: str) -> list[tuple[int, Path]]:
+        folder = self._resource_root / code / "data" / "odds"
+        prefix = f"TheOddsAPI_{self._today():%Y%m%d}_"
+        found = []
+        if folder.exists():
+            for path in folder.glob(f"{prefix}*.json"):
+                digits = path.stem.removeprefix(prefix)
+                if digits.isdigit():
+                    found.append((int(digits), path))
+        return sorted(found)
+
+    def _latest_odds_path(self, code: str) -> Path | None:
+        files = self._odds_files_today(code)
+        return files[-1][1] if files else None
+
+    def _next_odds_path(self, code: str) -> Path:
+        files = self._odds_files_today(code)
+        sequence = files[-1][0] + 1 if files else 1
+        folder = self._resource_root / code / "data" / "odds"
+        return folder / f"TheOddsAPI_{self._today():%Y%m%d}_{sequence:03d}.json"
 
     def _sport_keys(self) -> set[str]:
         path = self._resource_root / ODDS_SPORTS_FILE_NAME
@@ -147,10 +159,6 @@ class OddsDownloadService:
             _, sports = self._get("/v4/sports/", {})
             _write_atomic(path, _pretty(sports))
         return {str(entry.get("key")) for entry in sports if isinstance(entry, dict)}
-
-    def _odds_path(self, code: str) -> Path:
-        filename = f"TheOddsAPI_{self._today():%Y%m%d}.json"
-        return self._resource_root / code / "data" / "odds" / filename
 
     def _get(self, path: str, params: dict[str, str]) -> tuple[bytes, list[Any]]:
         request_params = {**params, "apiKey": self._api_key or ""}

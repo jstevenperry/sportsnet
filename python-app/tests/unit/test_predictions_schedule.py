@@ -145,6 +145,46 @@ def test_missing_odds_folder_gives_no_prices(data_root: Path) -> None:
     assert load_h2h(data_root / "odds", lambda name: name) == {}
 
 
+def test_only_odds_files_dated_on_or_after_since_are_read(data_root: Path) -> None:
+    event = ("2026-10-25T23:00:00Z", "Boston Celtics", "Miami Heat")
+    _write_odds(data_root, "20261023", [_odds_event(*event, -110, -110)])
+    _write_odds(data_root, "20261024_001", [_odds_event(*event, -150, 130)])
+
+    h2h = load_h2h(data_root / "odds", lambda name: name, since=date(2026, 10, 24))
+
+    assert h2h[(date(2026, 10, 25), "Boston Celtics", "Miami Heat")] == {
+        "home": -150,
+        "away": 130,
+    }
+    assert (
+        load_h2h(data_root / "odds", lambda name: name, since=date(2026, 10, 25)) == {}
+    )
+
+
+def test_game_missing_from_a_later_sequence_file_is_kept_from_an_earlier_one(
+    data_root: Path,
+) -> None:
+    dropped = ("2026-10-26T23:00:00Z", "Boston Celtics", "Miami Heat")
+    kept = ("2026-10-27T23:00:00Z", "Denver Nuggets", "Dallas Mavericks")
+    _write_odds(
+        data_root,
+        "20261025_001",
+        [_odds_event(*dropped, -110, -110), _odds_event(*kept, -120, 100)],
+    )
+    _write_odds(data_root, "20261025_002", [_odds_event(*kept, -130, 110)])
+
+    h2h = load_h2h(data_root / "odds", lambda name: name)
+
+    assert h2h[(date(2026, 10, 26), "Boston Celtics", "Miami Heat")] == {
+        "home": -110,
+        "away": -110,
+    }
+    assert h2h[(date(2026, 10, 27), "Denver Nuggets", "Dallas Mavericks")] == {
+        "home": -130,
+        "away": 110,
+    }
+
+
 def test_bookmaker_and_outcome_links_are_kept_when_present(data_root: Path) -> None:
     event = _odds_event(
         "2026-10-26T00:30:00Z", "Boston Celtics", "Miami Heat", -124, 104
