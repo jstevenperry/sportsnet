@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.application.tournament import _nfl_playoff_comparison, _ranking_csv
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.nfl.playoff_results import load_playoff_results
+from sportsneurd.application.tournament import _nfl_playoff_comparison, _ranking_csv
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.nfl.playoff_results import load_playoff_results
 
 HEADER = ["Week", "Day", "Date", "Winner/tie", "", "Loser/tie", "Date", "PtsW", "PtsL"]
 GAMES = [

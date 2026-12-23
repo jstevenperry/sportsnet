@@ -1,6 +1,6 @@
-# SportsNet Control UI
+# SportsNeurd Control UI
 
-Next.js control app for SportsNet processes. It scans a port range on the local host, shows each SportsNet process and its runs, and starts single training, batch training, or simulation runs. A prediction run scans from the lowest port up and uses the first SportsNet process with no running run. If none is free, it reports `NO FREE PROCESS TRY AGAIN LATER`.
+Next.js control app for SportsNeurd processes. It scans a port range on the local host, shows each SportsNeurd process and its runs, and starts single training, batch training, or simulation runs. A prediction run scans from the lowest port up and uses the first SportsNeurd process with no running run. If none is free, it reports `NO FREE PROCESS TRY AGAIN LATER`.
 
 ## Configuration
 
@@ -8,12 +8,12 @@ Set these environment variables (for example in `.env.local`). All are optional.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SPORTSNET_BASE_URL` | `http://localhost` | Scheme and host only; the port is appended per process. |
-| `NEXT_PUBLIC_SPORTSNET_PORT_START` | `8287` | First port in the scan range (inclusive). |
-| `NEXT_PUBLIC_SPORTSNET_PORT_END` | `8400` | Last port in the scan range (inclusive). |
-| `NEXT_PUBLIC_SPORTSNET_POLL_INTERVAL_MS` | `2000` | Delay between scans. |
-| `NEXT_PUBLIC_SPORTSNET_PORT_TIMEOUT_MS` | `500` | Per-port timeout for the `/status` probe. |
-| `NEXT_PUBLIC_SPORTSNET_SPORTS` | `mlb,nfl,ncaabb` | Comma-separated sports offered in the run form. |
+| `NEXT_PUBLIC_SPORTSNEURD_BASE_URL` | `http://localhost` | Scheme and host only; the port is appended per process. |
+| `NEXT_PUBLIC_SPORTSNEURD_PORT_START` | `8287` | First port in the scan range (inclusive). |
+| `NEXT_PUBLIC_SPORTSNEURD_PORT_END` | `8400` | Last port in the scan range (inclusive). |
+| `NEXT_PUBLIC_SPORTSNEURD_POLL_INTERVAL_MS` | `2000` | Delay between scans. |
+| `NEXT_PUBLIC_SPORTSNEURD_PORT_TIMEOUT_MS` | `500` | Per-port timeout for the `/status` probe. |
+| `NEXT_PUBLIC_SPORTSNEURD_SPORTS` | `mlb,nfl,ncaabb` | Comma-separated sports offered in the run form. |
 
 The app runs on `http://localhost:3000`, which the backend allows by default.
 

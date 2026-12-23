@@ -65,7 +65,7 @@ def main() -> int:
     parser.add_argument(
         "--base-url",
         default="http://127.0.0.1:8287",
-        help="Sportsnet server origin (default: %(default)s)",
+        help="Sportsneurd server origin (default: %(default)s)",
     )
     parser.add_argument(
         "--port",

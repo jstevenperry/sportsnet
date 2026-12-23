@@ -18,8 +18,8 @@ export function ProcessList({
     <ul>
       {responders.map((responder) => {
         const label =
-          responder.kind === "sportsnet"
-            ? `Port ${responder.port} · SportsNet`
+          responder.kind === "sportsneurd"
+            ? `Port ${responder.port} · SportsNeurd`
             : `Port ${responder.port} · unknown`;
         return (
           <li key={responder.port}>

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatOddsDateTime,
   actualWinner,
   buildResultsHtml,
-  isCurbStomp,
-  isNailBiter,
+  isPotentialUpset,
+  matchupWithH2h,
   predict,
   predictionsFileName,
   recentPickTone,
   recentResult,
+  TIE,
   upcomingPickTone,
   type PredictionSchedule,
   type ScheduleGame,
@@ -31,6 +33,47 @@ function game(overrides: Partial<ScheduleGame> = {}): ScheduleGame {
     ...overrides,
   };
 }
+
+describe("matchupWithH2h", () => {
+  it("puts each team's h2h price next to its name in matchup order", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    const p = predict(g, scores);
+
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (+130,${p.awayScore}) at Boston Celtics (-150,${p.homeScore})`);
+  });
+
+  it("shows N/A next to both teams when no h2h prices are available", () => {
+    const g = game({ h2h: null });
+    const p = predict(g, scores);
+
+    expect(matchupWithH2h(g, p)).toBe(`Miami Heat (--,${p.awayScore}) at Boston Celtics (--,${p.homeScore})`);
+  });
+});
+
+describe("isPotentialUpset", () => {
+  const prediction = (winner: string | null) => ({ homeScore: "1", awayScore: "2", winner });
+
+  it("flags the row when the predicted away winner is a positive-priced underdog", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    expect(isPotentialUpset(g, prediction("Miami Heat"))).toBe(true);
+  });
+
+  it("flags the row when the predicted home winner is a positive-priced underdog", () => {
+    const g = game({ h2h: { home: 120, away: -140 } });
+    expect(isPotentialUpset(g, prediction("Boston Celtics"))).toBe(true);
+  });
+
+  it("does not flag a predicted favorite (negative price)", () => {
+    const g = game({ h2h: { home: -150, away: 130 } });
+    expect(isPotentialUpset(g, prediction("Boston Celtics"))).toBe(false);
+  });
+
+  it("does not flag when there are no prices, no winner, or a tie", () => {
+    expect(isPotentialUpset(game({ h2h: null }), prediction("Miami Heat"))).toBe(false);
+    expect(isPotentialUpset(game({ h2h: { home: -150, away: 130 } }), prediction(null))).toBe(false);
+    expect(isPotentialUpset(game({ h2h: { home: -150, away: 130 } }), prediction(TIE))).toBe(false);
+  });
+});
 
 describe("predict", () => {
   it("picks the team with the higher tournament score", () => {
@@ -138,6 +181,12 @@ describe("upcomingPickTone", () => {
   });
 });
 
+describe("formatOddsDateTime", () => {
+  it("formats the Eastern odds timestamp as MM/DD/YYYY HH:MM", () => {
+    expect(formatOddsDateTime("2026-10-28T11:30-04:00")).toBe("10/28/2026 11:30");
+  });
+});
+
 describe("buildResultsHtml", () => {
   const schedule: PredictionSchedule = {
     tournamentYear: 2026,
@@ -146,6 +195,7 @@ describe("buildResultsHtml", () => {
     windowStart: "2026-10-21",
     dataDate: "2026-10-20",
     bdlDataDate: "2026-10-21",
+    oddsDataDate: null,
     recent: [game({ id: 1 })],
     upcoming: [game({ id: 2, date: "2026-10-30", homeScore: null, awayScore: null })],
   };
@@ -225,6 +275,90 @@ describe("buildResultsHtml", () => {
     expect(html).not.toContain(">Result<");
   });
 
+  it("shows each team's h2h price next to its network score in matchups", () => {
+    const priced = game({ id: 5, date: "2026-10-30", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [priced] }, scores });
+
+    expect(html).toContain("Miami Heat (+130,");
+    expect(html).toContain("Boston Celtics (-150,");
+  });
+
+  it("shows -- for a missing h2h price", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("(--,");
+    expect(html).not.toContain("N/A");
+  });
+
+  it("labels the matchup header with the H2H and network score format", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)");
+  });
+
+  it("flags the date and matchup of a predicted upset green, but not the winner", () => {
+    const upset = game({ id: 6, date: "2026-10-30", homeScore: null, awayScore: null, h2h: { home: 150, away: -170 } });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [upset] }, scores });
+
+    const green = html.match(/<td style="background-color:#bbf7d0;color:#14532d;/g) ?? [];
+    expect(green).toHaveLength(2);
+    expect(html).not.toMatch(/<td[^>]*#bfdbfe/);
+  });
+
+  it("links the date to the event and each h2h price to its team link", () => {
+    const linked = game({
+      id: 7,
+      date: "2026-10-30",
+      homeScore: null,
+      awayScore: null,
+      h2h: {
+        home: -150,
+        away: 130,
+        event_link: "https://sportsbook.example/event",
+        home_link: "https://sportsbook.example/heat",
+        away_link: "https://sportsbook.example/celtics",
+      },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [linked] }, scores });
+
+    expect(html).toContain('<a href="https://sportsbook.example/event"');
+    expect(html).toContain('<a href="https://sportsbook.example/celtics"');
+    expect(html).toContain('<a href="https://sportsbook.example/heat"');
+    expect(html).toMatch(/<a href="https:\/\/sportsbook\.example\/celtics"[^>]*>\+130<\/a>,/);
+  });
+
+  it("writes plain text when the odds response has no links", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).not.toContain("<a ");
+  });
+
+  it("escapes link URLs in attributes", () => {
+    const quoted = game({
+      id: 8,
+      date: "2026-10-30",
+      homeScore: null,
+      awayScore: null,
+      h2h: { home: -150, away: 130, event_link: 'https://x.example/?a="b"&c=<d>' },
+    });
+    const html = buildResultsHtml({ sport: "NBA", schedule: { ...schedule, recent: [], upcoming: [quoted] }, scores });
+
+    expect(html).toContain('href="https://x.example/?a=&quot;b&quot;&amp;c=&lt;d&gt;"');
+  });
+
+  it("adds ROAD WIN and UPSET pills to the upcoming table header", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain(">ROAD WIN<");
+    expect(html).toContain(">UPSET<");
+  });
+
+  it("uses the view's header colors for table headers", () => {
+    const html = buildResultsHtml({ sport: "NBA", schedule, scores });
+
+    expect(html).toContain("background-color:#6b7280;color:#fff");
+  });
+
   it("includes the generation date and time", () => {
     const generatedAt = new Date("2026-12-20T17:04:00Z");
     const html = buildResultsHtml({ sport: "NBA", schedule, scores, generatedAt });
@@ -244,49 +378,9 @@ describe("buildResultsHtml", () => {
   });
 });
 
-describe("isNailBiter", () => {
-  const prediction = (homeScore: string | null, awayScore: string | null) => ({ homeScore, awayScore, winner: null });
-
-  it("flags a predicted winner less than the chosen percent above the loser, whichever side wins", () => {
-    expect(isNailBiter(prediction("105", "100"), 10)).toBe(true);
-    expect(isNailBiter(prediction("100", "109.9"), 10)).toBe(true);
-    expect(isNailBiter(prediction("140", "100"), 50)).toBe(true);
-  });
-
-  it("does not flag a winner at or beyond the chosen percent above the loser", () => {
-    expect(isNailBiter(prediction("110", "100"), 10)).toBe(false);
-    expect(isNailBiter(prediction("100", "150"), 10)).toBe(false);
-    expect(isNailBiter(prediction("160", "100"), 50)).toBe(false);
-  });
-
-  it("does not flag a missing or non-positive network score", () => {
-    expect(isNailBiter(prediction(null, "5"), 100)).toBe(false);
-    expect(isNailBiter(prediction("100", "0"), 100)).toBe(false);
-  });
-});
-
 describe("predictionsFileName", () => {
   it("includes the sport, season, and local date and time", () => {
     const now = new Date(2026, 11, 20, 12, 42, 5);
     expect(predictionsFileName("NBA", 2026, now)).toBe("nba-predictions-2026-20261220-124205.html");
-  });
-});
-
-describe("isCurbStomp", () => {
-  const prediction = (homeScore: string | null, awayScore: string | null) => ({ homeScore, awayScore, winner: null });
-
-  it("flags a predicted score gap greater than the chosen factor", () => {
-    expect(isCurbStomp(prediction("100", "9.9"), 10)).toBe(true);
-    expect(isCurbStomp(prediction("1000", "9"), 100)).toBe(true);
-  });
-
-  it("does not flag a gap of exactly the chosen factor", () => {
-    expect(isCurbStomp(prediction("100", "10"), 10)).toBe(false);
-    expect(isCurbStomp(prediction("1000", "10"), 100)).toBe(false);
-  });
-
-  it("does not flag a missing or non-positive network score", () => {
-    expect(isCurbStomp(prediction(null, "5"), 10)).toBe(false);
-    expect(isCurbStomp(prediction("100", "0"), 10)).toBe(false);
   });
 });

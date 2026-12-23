@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.nba.csv_repository import (
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.nba.csv_repository import (
     ADVANCED_STATS_FILE,
     OPPONENT_STATS_FILE,
     PARTICIPANT_FILE,
@@ -16,7 +16,7 @@ from sportsnet.sports.nba.csv_repository import (
     load_nba_participants,
     load_nba_season,
 )
-from sportsnet.sports.nba.module import FEATURE_NAMES, NBA
+from sportsneurd.sports.nba.module import FEATURE_NAMES, NBA
 
 
 def _write(path: Path, rows: list[list[str]]) -> None:
@@ -117,6 +117,7 @@ def test_team_name_canonicalization_strips_playoff_marker() -> None:
     [
         ("New Jersey Nets", "Brooklyn Nets"),
         ("New Orleans Hornets", "New Orleans Pelicans"),
+        ("New Orleans/Oklahoma City Hornets", "New Orleans Pelicans"),
         ("Charlotte Bobcats", "Charlotte Hornets"),
         ("LA Clippers", "Los Angeles Clippers"),
     ],

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { fetchNetworksMetadata, type FieldMeta } from "@/lib/metadata-client";
 import { fetchTrainingYears } from "@/lib/training-years-client";
 import { fetchTournamentYears } from "@/lib/tournament-years-client";
-import { defaultText, moveYear, optionsFor, yearsFromText } from "@/lib/form-values";
+import { defaultText, moveYear, optionsFor, textFromYears, yearsFromText } from "@/lib/form-values";
 import { fieldsForRunType } from "@/lib/run-types";
 import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
@@ -12,6 +12,7 @@ import {
   ALL_SEASONS,
   downloadYearOptions,
   startDownload,
+  startOddsDownload,
 } from "@/lib/download-client";
 import type { FetchLike, RunType } from "@/lib/types";
 
@@ -19,7 +20,8 @@ const RUN_TYPES: { value: RunType; label: string }[] = [
   { value: "SINGLE_TRAINING", label: "Single training" },
   { value: "BATCH_TRAINING", label: "Batch training" },
   { value: "SIMULATION", label: "Simulation" },
-  { value: "DOWNLOAD", label: "Download" },
+  { value: "DOWNLOAD", label: "Download Season Data" },
+  { value: "ODDS_DOWNLOAD", label: "Download Odds" },
 ];
 
 const YEAR_FIELDS = new Set(["years_to_train", "years_to_evaluate"]);
@@ -52,6 +54,8 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const isDownload = runType === "DOWNLOAD";
+  const isOddsDownload = runType === "ODDS_DOWNLOAD";
+  const usesTrainingFields = !isDownload && !isOddsDownload;
 
   const key = `${port}/${sport}`;
 
@@ -109,6 +113,17 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     setEdits((prev) => ({ ...prev, [name]: moved.selected, [other]: moved.other }));
   }
 
+  function toggleAllYears(name: string) {
+    const other = OTHER_YEAR_FIELD[name];
+    const selected = yearsFromText(valueOf(visibleField(name)));
+    const allSelected = years.length > 0 && years.every((y) => selected.includes(y));
+    setEdits((prev) => ({
+      ...prev,
+      [name]: allSelected ? "" : textFromYears(years),
+      ...(allSelected ? {} : { [other]: "" }),
+    }));
+  }
+
   function visibleField(name: string): FieldMeta {
     const field = allFields.find((f) => f.name === name);
     return field ?? { name, alias: name, type: "string", required: false, default: null, choices: null };
@@ -118,6 +133,10 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     event.preventDefault();
     if (isDownload) {
       await submitDownload();
+      return;
+    }
+    if (isOddsDownload) {
+      await submitOddsDownload();
       return;
     }
     const values: Record<string, string> = {};
@@ -134,7 +153,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       baseUrl,
       port,
       sport,
-      runType: runType as Exclude<RunType, "DOWNLOAD">,
+      runType: runType as Exclude<RunType, "DOWNLOAD" | "ODDS_DOWNLOAD">,
       body: built.body,
       fetchImpl,
     });
@@ -163,6 +182,19 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     } else {
       setDownloadError(outcome.message);
       setDownloadMessage(null);
+    }
+  }
+
+  async function submitOddsDownload() {
+    setDownloadError(null);
+    setDownloadMessage(null);
+    setPending(true);
+    const outcome = await startOddsDownload(baseUrl, port, sport, fetchImpl);
+    setPending(false);
+    if (outcome.ok) {
+      setDownloadMessage(outcome.message);
+    } else {
+      setDownloadError(outcome.message);
     }
   }
 
@@ -212,8 +244,8 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
         </label>
         </div>
 
-        {!isDownload && current && "error" in current && <p role="alert">{current.error}</p>}
-        {!isDownload && !current && <p>Loading fields…</p>}
+        {usesTrainingFields && current && "error" in current && <p role="alert">{current.error}</p>}
+        {usesTrainingFields && !current && <p>Loading fields…</p>}
 
         {isDownload && (
           <fieldset>
@@ -243,7 +275,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           </fieldset>
         )}
 
-        {!isDownload && current && "fields" in current && (
+        {usesTrainingFields && current && "fields" in current && (
           <fieldset>
             {visible.map((field) => {
               if (YEAR_FIELDS.has(field.name)) {
@@ -253,6 +285,15 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
                     <legend>
                       {field.alias}
                       {field.required && <span> (required)</span>}
+                      <button
+                        type="button"
+                        className="legend-toggle"
+                        onClick={() => toggleAllYears(field.name)}
+                      >
+                        {selected.length === years.length && years.length > 0
+                          ? "UNSELECT ALL"
+                          : "SELECT ALL"}
+                      </button>
                     </legend>
                     <div className="year-options">
                     {years.map((year) => (
@@ -313,15 +354,15 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           disabled={
             pending ||
             busy ||
-            (!isDownload && (!current || !("fields" in current)))
+            (usesTrainingFields && (!current || !("fields" in current)))
           }
         >
           Start run
         </button>
       </form>
 
-      {isDownload && downloadError && <p role="alert">{downloadError}</p>}
-      {isDownload && downloadMessage && <p>{downloadMessage}</p>}
+      {(isDownload || isOddsDownload) && downloadError && <p role="alert">{downloadError}</p>}
+      {(isDownload || isOddsDownload) && downloadMessage && <p>{downloadMessage}</p>}
 
       {errors.length > 0 && (
         <ul role="alert">

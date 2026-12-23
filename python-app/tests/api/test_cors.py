@@ -4,10 +4,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
 
 ALLOWED = "http://localhost:3000"
 
@@ -46,7 +46,7 @@ def test_default_allowed_origin_is_next_dev_server() -> None:
 
 def test_allowed_origins_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
-        "SPORTSNET_CORS_ALLOWED_ORIGINS", '["http://a.test", "http://b.test"]'
+        "SPORTSNEURD_CORS_ALLOWED_ORIGINS", '["http://a.test", "http://b.test"]'
     )
     assert AppSettings(_env_file=None).cors_allowed_origins == [
         "http://a.test",

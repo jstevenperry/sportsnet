@@ -1,6 +1,11 @@
 export type RunState = "RUNNING" | "IDLE";
 
-export type RunType = "SINGLE_TRAINING" | "BATCH_TRAINING" | "SIMULATION" | "DOWNLOAD";
+export type RunType =
+  | "SINGLE_TRAINING"
+  | "BATCH_TRAINING"
+  | "SIMULATION"
+  | "DOWNLOAD"
+  | "ODDS_DOWNLOAD";
 
 export type RunOutcome = "COMPLETED" | "FAILED" | "CANCELLED";
 
@@ -29,11 +34,12 @@ export interface RunStatus {
 
 export interface StatusResponse {
   port: number;
+  startedAtMillis: number;
   runs: RunStatus[];
 }
 
 export type Responder =
-  | { kind: "sportsnet"; port: number; status: StatusResponse }
+  | { kind: "sportsneurd"; port: number; status: StatusResponse }
   | { kind: "unknown"; port: number };
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

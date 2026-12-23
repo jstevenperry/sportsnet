@@ -209,6 +209,15 @@ legend {
   margin-bottom: 0.4rem;
 }
 
+.legend-toggle {
+  margin-left: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
 .field-row {
   display: grid;
   grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
@@ -595,6 +604,13 @@ button:disabled {
   margin: 0.15rem 0;
 }
 
+.status-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+
 .predictions-meta {
   display: flex;
   flex-wrap: wrap;
@@ -743,6 +759,20 @@ button:disabled {
   font-size: 0.85rem;
 }
 
+.predictions .upcoming-table {
+  font-size: 0.7rem;
+}
+
+.predictions .upcoming-table td.upset-cell {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.predictions .upset-pill {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
 .predictions .prediction-table th,
 .predictions .prediction-table td {
   padding: 0.15rem 0.5rem;
@@ -791,40 +821,6 @@ button:disabled {
   color: #1e3a8a;
 }
 
-.curb-stomp {
-  background: #fed7aa;
-  color: #7c2d12;
-}
-
-.nail-biter {
-  background: #fca5a5;
-  color: #7f1d1d;
-}
-
-.curb-stomp-select,
-.nail-biter-select {
-  border: none;
-  font: inherit;
-  font-size: 0.6rem;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-}
-
-.control-pills {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 0.25rem;
-  width: 100%;
-}
-
-.control-pills select {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 100%;
-}
-
 .run progress {
   display: inline-block;
   width: min(14rem, 100%);
@@ -849,8 +845,28 @@ a {
   text-decoration: none;
 }
 
+.odds-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.odds-link:hover {
+  color: #1e3a8a;
+}
+
 @media (prefers-color-scheme: dark) {
   html {
     color-scheme: dark;
+  }
+
+  .odds-link {
+    color: #93c5fd;
+  }
+
+  .odds-link:hover {
+    color: #bfdbfe;
   }
 }

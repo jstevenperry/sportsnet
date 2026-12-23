@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from sportsnet.application.evaluation import EvaluationService
-from sportsnet.domain.datasets import TrainingDataset
-from sportsnet.domain.preprocessing import Preprocessor
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.evaluation import EvaluationService
+from sportsneurd.domain.datasets import TrainingDataset
+from sportsneurd.domain.preprocessing import Preprocessor
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.registry import SportRegistry
 
 
 class _Data:

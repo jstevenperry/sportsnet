@@ -1,7 +1,7 @@
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.layouts import (
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.layouts import (
     hourglass_widths,
     resolve_layout,
     tapered_tree_widths,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findFreeSportsnetPort, scanPorts, startPolling } from "@/lib/scanner";
+import { findFreeSportsneurdPort, scanPorts, startPolling } from "@/lib/scanner";
 import type { Responder, RunStatus } from "@/lib/types";
 
 const statusBody = { port: 8287, runs: [] };
@@ -39,14 +39,14 @@ describe("scanPorts", () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(4);
     expect(results).toEqual([
-      { kind: "sportsnet", port: 8287, status: statusBody },
+      { kind: "sportsneurd", port: 8287, status: statusBody },
       { kind: "unknown", port: 8288 },
     ]);
   });
 });
 
-describe("findFreeSportsnetPort", () => {
-  it("returns the lowest SportsNet port that has no running run", async () => {
+describe("findFreeSportsneurdPort", () => {
+  it("returns the lowest SportsNeurd port that has no running run", async () => {
     const fetchImpl = routeFetch({
       "http://localhost:8287/status": async () =>
         new Response(JSON.stringify(runningStatus), { status: 200 }),
@@ -56,7 +56,7 @@ describe("findFreeSportsnetPort", () => {
         new Response(JSON.stringify(statusBody), { status: 200 }),
     });
 
-    const port = await findFreeSportsnetPort({
+    const port = await findFreeSportsneurdPort({
       baseUrl: "http://localhost",
       portStart: 8287,
       portEnd: 8290,
@@ -67,7 +67,31 @@ describe("findFreeSportsnetPort", () => {
     expect(port).toBe(8288);
   });
 
-  it("returns null when every SportsNet process is busy and the other ports are not SportsNet", async () => {
+  it("skips reserved ports and reserves the port it returns", async () => {
+    const fetchImpl = routeFetch({
+      "http://localhost:8287/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+      "http://localhost:8288/status": async () =>
+        new Response(JSON.stringify(statusBody), { status: 200 }),
+    });
+    const reserved = new Set([8287]);
+
+    const port = await findFreeSportsneurdPort(
+      {
+        baseUrl: "http://localhost",
+        portStart: 8287,
+        portEnd: 8288,
+        timeoutMs: 500,
+        fetchImpl,
+      },
+      reserved,
+    );
+
+    expect(port).toBe(8288);
+    expect(reserved.has(8288)).toBe(true);
+  });
+
+  it("returns null when every SportsNeurd process is busy and the other ports are not SportsNeurd", async () => {
     const fetchImpl = routeFetch({
       "http://localhost:8287/status": async () =>
         new Response(JSON.stringify(runningStatus), { status: 200 }),
@@ -75,7 +99,7 @@ describe("findFreeSportsnetPort", () => {
         new Response("<html>", { status: 200 }),
     });
 
-    const port = await findFreeSportsnetPort({
+    const port = await findFreeSportsneurdPort({
       baseUrl: "http://localhost",
       portStart: 8287,
       portEnd: 8288,

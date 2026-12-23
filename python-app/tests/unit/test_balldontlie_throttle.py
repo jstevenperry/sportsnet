@@ -5,7 +5,7 @@ import threading
 import httpx
 import pytest
 
-from sportsnet.adapters.balldontlie import (
+from sportsneurd.adapters.balldontlie import (
     REQUEST_INTERVAL_ENV_VAR,
     REQUEST_INTERVAL_SECONDS,
     BalldontlieClient,

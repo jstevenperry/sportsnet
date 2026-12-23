@@ -760,7 +760,7 @@ wheels = [
 ]
 
 [[package]]
-name = "sportsnet-python"
+name = "sportsneurd-python"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

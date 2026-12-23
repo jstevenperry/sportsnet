@@ -2,6 +2,13 @@ import type { FetchLike, Responder, StatusResponse } from "@/lib/types";
 
 export const defaultFetch: FetchLike = (input, init) => fetch(input, init);
 
+// Formats a start time as local MM/DD/YYYY HH:MM.
+export function formatStartedAt(millis: number): string {
+  const date = new Date(millis);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function isStatusResponse(value: unknown): value is StatusResponse {
   return (
     typeof value === "object" &&
@@ -33,7 +40,7 @@ export async function probePort(
 
     const body: unknown = await response.json().catch(() => null);
     if (response.ok && isStatusResponse(body)) {
-      return { kind: "sportsnet", port, status: body };
+      return { kind: "sportsneurd", port, status: body };
     }
     return { kind: "unknown", port };
   } finally {

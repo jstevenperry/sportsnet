@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { probePort } from "@/lib/status-client";
+import { formatStartedAt, probePort } from "@/lib/status-client";
 
 const BASE = "http://localhost";
 
@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("probePort", () => {
-  it("identifies a SportsNet process from a status body with port and runs", async () => {
+  it("identifies a SportsNeurd process from a status body with port and runs", async () => {
     const status = {
       port: 8287,
       runs: [
@@ -40,7 +40,7 @@ describe("probePort", () => {
       "http://localhost:8287/status",
       expect.objectContaining({ method: "GET" }),
     );
-    expect(result).toEqual({ kind: "sportsnet", port: 8287, status });
+    expect(result).toEqual({ kind: "sportsneurd", port: 8287, status });
   });
 
   it("lists a responder with a non-JSON body as unknown", async () => {
@@ -91,5 +91,13 @@ describe("probePort", () => {
     );
 
     expect(await probePort(BASE, 8294, 20, fetchImpl)).toBeNull();
+  });
+});
+
+describe("formatStartedAt", () => {
+  it("formats the process start time as local MM/DD/YYYY HH:MM", () => {
+    const date = new Date(2026, 11, 22, 9, 5);
+
+    expect(formatStartedAt(date.getTime())).toBe("12/22/2026 09:05");
   });
 });

@@ -1,12 +1,12 @@
 import pytest
 
-from sportsnet.domain.datasets import assemble_dataset
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.models import SeasonData, TournamentParticipant
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.mlb.module import MLB
-from sportsnet.sports.ncaabb.module import NCAABB
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.domain.datasets import assemble_dataset
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.models import SeasonData, TournamentParticipant
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.mlb.module import MLB
+from sportsneurd.sports.ncaabb.module import NCAABB
+from sportsneurd.sports.registry import SportRegistry
 
 
 def test_registry_accepts_both_production_schemas_and_synthetic_extension() -> None:

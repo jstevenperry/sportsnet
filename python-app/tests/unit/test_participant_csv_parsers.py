@@ -2,9 +2,9 @@ import csv
 
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.mlb.csv_repository import load_mlb_participants
-from sportsnet.sports.ncaabb.csv_repository import load_ncaabb_participants
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.mlb.csv_repository import load_mlb_participants
+from sportsneurd.sports.ncaabb.csv_repository import load_ncaabb_participants
 
 
 def _write(path, rows):

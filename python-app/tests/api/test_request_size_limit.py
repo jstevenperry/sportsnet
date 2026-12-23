@@ -1,6 +1,6 @@
 import asyncio
 
-from sportsnet.main import RequestSizeLimitMiddleware
+from sportsneurd.main import RequestSizeLimitMiddleware
 
 
 def test_request_limit_counts_streamed_chunks_without_content_length() -> None:

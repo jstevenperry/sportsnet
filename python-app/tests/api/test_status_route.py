@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
-from sportsnet.status import Outcome, Progress, RunType, StatusService
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
+from sportsneurd.status import Outcome, Progress, RunType, StatusService
 
 RUN_KEYS = {
     "state",
@@ -42,7 +42,10 @@ def test_status_without_runs_returns_port_and_empty_run_list(tmp_path: Path) -> 
     response = _client(tmp_path, StatusService()).get("/status")
 
     assert response.status_code == 200
-    assert response.json() == {"port": None, "runs": []}
+    body = response.json()
+    assert body["port"] is None
+    assert body["runs"] == []
+    assert isinstance(body["startedAtMillis"], int)
 
 
 def test_status_reports_bound_port(tmp_path: Path) -> None:

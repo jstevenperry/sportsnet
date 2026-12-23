@@ -3,7 +3,7 @@ requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "sportsnet-python"
+name = "sportsneurd-python"
 version = "0.1.0"
 description = "Combined NCAA basketball and MLB model-serving application"
 requires-python = ">=3.12,<3.13"
@@ -27,10 +27,10 @@ dev = [
 ]
 
 [project.scripts]
-sportsnet = "sportsnet.main:run"
+sportsneurd = "sportsneurd.main:run"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/sportsnet"]
+packages = ["src/sportsneurd"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

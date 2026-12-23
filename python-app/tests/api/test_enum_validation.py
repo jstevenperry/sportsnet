@@ -5,11 +5,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.main import create_app
-from sportsnet.sports.mlb.module import MLB
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.main import create_app
+from sportsneurd.sports.mlb.module import MLB
+from sportsneurd.sports.registry import SportRegistry
 
 
 def _client(tmp_path: Path) -> TestClient:

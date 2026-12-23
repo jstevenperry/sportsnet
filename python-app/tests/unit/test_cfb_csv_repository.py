@@ -5,15 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from sportsnet.domain.errors import ValidationError
-from sportsnet.sports.cfb.csv_repository import (
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.sports.cfb.csv_repository import (
     SEASON_FILES,
     _playoff_label,
     canonicalize_team,
     load_cfb_participants,
     load_cfb_season,
 )
-from sportsnet.sports.cfb.module import CFB, FEATURE_NAMES
+from sportsneurd.sports.cfb.module import CFB, FEATURE_NAMES
 
 
 def _write(path: Path, rows: list[list[str]]) -> None:

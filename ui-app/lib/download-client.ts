@@ -2,7 +2,7 @@ import type { FetchLike } from "@/lib/types";
 
 export const ALL_SEASONS = "ALL";
 export const FIRST_DOWNLOAD_YEAR = 2000;
-// Must match the default in python-app/src/sportsnet/adapters/balldontlie.py.
+// Must match the default in python-app/src/sportsneurd/adapters/balldontlie.py.
 export const DOWNLOAD_REQUEST_INTERVAL_SECONDS = 15;
 
 export function downloadEtaSeconds(current: number, total: number): number {
@@ -60,7 +60,7 @@ export async function startDownload(
       method: "POST",
     });
   } catch {
-    return { ok: false, message: `Could not reach SportsNet on port ${port}.` };
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.status === 202 && isRecord(body) && typeof body.jobId === "string") {
@@ -70,6 +70,40 @@ export async function startDownload(
     isRecord(body) && typeof body.message === "string"
       ? body.message
       : `Download failed with status ${response.status}.`;
+  return { ok: false, message };
+}
+
+export type OddsDownloadResult =
+  | { ok: true; outcome: string; message: string }
+  | { ok: false; message: string };
+
+export async function startOddsDownload(
+  baseUrl: string,
+  port: number,
+  sport: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<OddsDownloadResult> {
+  const params = new URLSearchParams({ sport });
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}:${port}/admin/odds/downloads?${params}`, {
+      method: "POST",
+    });
+  } catch {
+    return { ok: false, message: `Could not reach SportsNeurd on port ${port}.` };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok && isRecord(body) && typeof body.message === "string") {
+    return {
+      ok: true,
+      outcome: typeof body.outcome === "string" ? body.outcome : "",
+      message: body.message,
+    };
+  }
+  const message =
+    isRecord(body) && typeof body.message === "string"
+      ? body.message
+      : `Odds download failed with status ${response.status}.`;
   return { ok: false, message };
 }
 

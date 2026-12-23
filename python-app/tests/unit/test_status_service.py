@@ -1,12 +1,25 @@
 import threading
 
-from sportsnet.status import Outcome, Progress, RunType, StatusService
+from sportsneurd.status import Outcome, Progress, RunType, StatusService
 
 
 def test_idle_service_reports_port_and_no_runs() -> None:
     service = StatusService(port=8287)
 
-    assert service.snapshot().to_dict() == {"port": 8287, "runs": []}
+    body = service.snapshot().to_dict()
+    assert body["port"] == 8287
+    assert body["runs"] == []
+
+
+def test_process_start_time_is_reported_and_does_not_change() -> None:
+    service = StatusService(port=8287)
+
+    first = service.snapshot().to_dict()["startedAtMillis"]
+    service.start_run(RunType.DOWNLOAD, "NBA", "run-1")
+    second = service.snapshot().to_dict()["startedAtMillis"]
+
+    assert isinstance(first, int)
+    assert first == second
 
 
 def test_running_run_reports_type_sport_activity_and_progress() -> None:

@@ -9,6 +9,7 @@ import { RunTable } from "@/components/RunTable";
 import { config } from "@/lib/config";
 import { scanPorts, startPolling } from "@/lib/scanner";
 import { requestShutdown } from "@/lib/shutdown-client";
+import { formatStartedAt } from "@/lib/status-client";
 import type { Responder } from "@/lib/types";
 
 export default function Home() {
@@ -35,7 +36,7 @@ export default function Home() {
 
   const selected = responders.find((r) => r.port === selectedPort) ?? null;
   const busy =
-    selected?.kind === "sportsnet" &&
+    selected?.kind === "sportsneurd" &&
     selected.status.runs.some((run) => run.state === "RUNNING");
 
   async function handleShutdown(port: number) {
@@ -54,12 +55,12 @@ export default function Home() {
           className="brand-icon"
           priority
         />
-        <h1>SportsNet Control</h1>
-        <Image
+        <h1>SportsNeurd Control</h1>
+        {/* Plain img: the banner is intentionally stretched by CSS, which next/image flags. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
           src="/SportsNeurdBanner.png"
           alt="SportsNeurd banner"
-          width={1103}
-          height={323}
           className="brand-banner"
         />
       </div>
@@ -104,13 +105,19 @@ export default function Home() {
           {!selectedSport && !selected && <p>Select a process to see its status.</p>}
 
           {selected?.kind === "unknown" && (
-            <p>Port {selected.port} is not SportsNet.</p>
+            <p>Port {selected.port} is not SportsNeurd.</p>
           )}
 
-          {selected?.kind === "sportsnet" && (
+          {selected?.kind === "sportsneurd" && (
             <>
               <section>
-                <h2>Status on port {selected.port}</h2>
+                <div className="status-heading">
+                  <h2>Status on port {selected.port}</h2>
+                  <span>
+                    <span className="pill-label">When started</span>{" "}
+                    <strong>{formatStartedAt(selected.status.startedAtMillis)}</strong>
+                  </span>
+                </div>
                 <RunTable
                   runs={selected.status.runs}
                   baseUrl={config.baseUrl}

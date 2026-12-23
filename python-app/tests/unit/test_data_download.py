@@ -13,15 +13,16 @@ from typing import Any
 import httpx
 import pytest
 
-from sportsnet.adapters.balldontlie import RequestThrottle
-from sportsnet.application.data_download import (
+from sportsneurd.adapters.balldontlie import RequestThrottle
+from sportsneurd.application.data_download import (
+    _NBA_RULES,
     ActiveDownloadJobError,
     DownloadService,
     MissingApiTokenError,
-    _teams_differences,
+    _validate_teams,
     format_elapsed,
 )
-from sportsnet.domain.errors import NotFoundError, SportsnetError
+from sportsneurd.domain.errors import NotFoundError, SportsneurdError
 
 TOKEN = "test-token-value"
 TODAY = date(2024, 1, 15)
@@ -366,7 +367,7 @@ def test_failed_games_request_log_identifies_team_and_query(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)
@@ -511,24 +512,20 @@ def nba_games_body(
     }
 
 
-def test_nba_keeps_active_teams_and_requests_full_season(tmp_path: Path) -> None:
+def test_nba_keeps_every_team_and_requests_full_season(tmp_path: Path) -> None:
     clock = FakeClock()
     recorder = Recorder()
     teams = {
         "data": [
             nba_team(1, "ATL"),
             nba_team(2, "BOS"),
-            nba_team(30, "WAS"),
-            nba_team(42, "WAS"),
-            nba_team(50, "DN"),
-            nba_team(2852, "MTA"),
-            nba_team(4533, "MTA"),
+            nba_team(2852, "SEA"),
         ]
     }
 
     def games(request: httpx.Request) -> httpx.Response:
         team_id = team_id_of(request)
-        abbr = {1: "ATL", 2: "BOS", 30: "WAS"}[team_id]
+        abbr = {1: "ATL", 2: "BOS", 2852: "SEA"}[team_id]
         return json_response(
             nba_games_body(season=2008, team_abbr=abbr, team_id=team_id)
         )
@@ -548,12 +545,12 @@ def test_nba_keeps_active_teams_and_requests_full_season(tmp_path: Path) -> None
     ]
     teams_file = tmp_path / "NBA" / "data" / "teams.json"
     kept = json.loads(teams_file.read_text())["data"]
-    assert [entry["id"] for entry in kept] == [1, 2, 30]
+    assert [entry["id"] for entry in kept] == [1, 2, 2852]
     _, games_request = recorder.requests[1]
     assert games_request.url.params.get_list("per_page") == ["100"]
 
     assert (tmp_path / "NBA" / "data" / "2008" / "games_BOS.json").is_file()
-    assert (tmp_path / "NBA" / "data" / "2008" / "games_WAS.json").is_file()
+    assert (tmp_path / "NBA" / "data" / "2008" / "games_SEA.json").is_file()
 
 
 def test_nba_follows_next_cursor_and_writes_all_pages(tmp_path: Path) -> None:
@@ -617,7 +614,7 @@ def test_nba_logs_each_follow_up_page_with_cursor(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nba", 2008)
     wait_for_job(service, job.job_id)
@@ -765,15 +762,15 @@ def test_teams_file_is_renamed_only_after_validation(tmp_path: Path) -> None:
     assert not (data_dir / "teams.json.20240115").exists()
 
 
-def test_identical_teams_response_does_not_archive_existing_file(
+def test_existing_teams_file_is_replaced_by_current_response(
     tmp_path: Path,
 ) -> None:
     clock = FakeClock()
     recorder = Recorder()
     data_dir = tmp_path / "NFL" / "data"
     data_dir.mkdir(parents=True)
-    old_text = json.dumps(teams_body(["BUF"]))
-    (data_dir / "teams.json").write_text(old_text)
+    existing = data_dir / "teams.json"
+    existing.write_text(json.dumps(teams_body(["NYJ"])))
     handler = router(
         lambda: json_response(teams_body(["BUF"])),
         lambda request: json_response(
@@ -788,86 +785,8 @@ def test_identical_teams_response_does_not_archive_existing_file(
     snapshot = wait_for_job(service, job.job_id)
 
     assert snapshot["state"] == "succeeded"
-    assert not (data_dir / "teams.json.20240115").exists()
-    assert (data_dir / "teams.json").read_text() == old_text
-
-
-def test_differing_teams_response_stops_run_before_any_games(
-    tmp_path: Path,
-) -> None:
-    clock = FakeClock()
-    recorder = Recorder()
-    data_dir = tmp_path / "NFL" / "data"
-    data_dir.mkdir(parents=True)
-    existing = data_dir / "teams.json"
-    old_text = json.dumps(teams_body(["BUF"]))
-    existing.write_text(old_text)
-    handler = router(
-        lambda: json_response(teams_body(["BUF", "NYJ"])),
-        lambda request: json_response(
-            games_body(season=2008, postseason=False, team_abbr="BUF", team_id=1)
-        ),
-        recorder,
-        clock,
-    )
-    service = make_service(tmp_path, handler, clock)
-
-    job = service.start("nfl", 2008)
-    snapshot = wait_for_job(service, job.job_id)
-
-    assert snapshot["state"] == "failed"
-    assert recorder.paths() == ["/nfl/v1/teams"]
-    last_error = str(snapshot["lastError"])
-    assert "teams data differs from existing" in last_error
-    assert "team 2 only in current response" in last_error
-    assert existing.read_text() == old_text
-    archived = data_dir / "teams.json.20240115"
-    assert archived.read_text() == old_text
-
-
-def test_teams_difference_reports_changed_fields() -> None:
-    old = json.dumps(teams_body(["BUF", "NYJ"])).encode()
-    changed = teams_body(["BUF", "NYJ"])
-    changed["data"][1]["abbreviation"] = "NYX"
-    differences = _teams_differences(old, json.dumps(changed).encode())
-
-    assert differences == [
-        "team 2 abbreviation: 'NYJ' -> 'NYX'",
-    ]
-
-
-def test_teams_difference_ignores_meta_changes() -> None:
-    old = json.dumps(teams_body(["BUF", "NYJ"])).encode()
-    changed = teams_body(["BUF", "NYJ"])
-    changed["meta"] = {"per_page": 100, "next_cursor": 2}
-
-    assert _teams_differences(old, json.dumps(changed).encode()) == []
-
-
-def test_unparseable_archived_teams_file_stops_run(tmp_path: Path) -> None:
-    clock = FakeClock()
-    recorder = Recorder()
-    data_dir = tmp_path / "NFL" / "data"
-    data_dir.mkdir(parents=True)
-    existing = data_dir / "teams.json"
-    existing.write_text("not json")
-    handler = router(
-        lambda: json_response(teams_body(["BUF"])),
-        lambda request: json_response(
-            games_body(season=2008, postseason=False, team_abbr="BUF", team_id=1)
-        ),
-        recorder,
-        clock,
-    )
-    service = make_service(tmp_path, handler, clock)
-
-    job = service.start("nfl", 2008)
-    snapshot = wait_for_job(service, job.job_id)
-
-    assert snapshot["state"] == "failed"
-    assert recorder.paths() == ["/nfl/v1/teams"]
-    assert "not valid JSON" in str(snapshot["lastError"])
-    assert existing.read_text() == "not json"
+    assert json.loads(existing.read_text()) == teams_body(["BUF"])
+    assert not list(data_dir.glob("teams.json.*"))
 
 
 def test_second_job_is_rejected_while_first_runs(tmp_path: Path) -> None:
@@ -924,7 +843,7 @@ def test_invalid_sport_is_rejected(tmp_path: Path) -> None:
     )
     service = make_service(tmp_path, handler, clock)
 
-    with pytest.raises(SportsnetError):
+    with pytest.raises(SportsneurdError):
         service.start("nfl/../x", 2008)
 
 
@@ -942,12 +861,19 @@ def test_unknown_job_lookup_raises_not_found(tmp_path: Path) -> None:
         service.get("no-such-job")
 
 
+def test_teams_with_shared_abbreviation_are_all_kept() -> None:
+    body = {"data": [nba_team(30, "WAS"), nba_team(42, "WAS")]}
+
+    teams = _validate_teams(body, _NBA_RULES)
+
+    assert teams == [(30, "WAS"), (42, "WAS")]
+
+
 @pytest.mark.parametrize(
     "teams_response",
     [
         lambda: json_response({"data": []}),
         lambda: json_response({"data": [team(1, "BUF"), team(1, "NYJ")]}),
-        lambda: json_response({"data": [team(1, "BUF"), team(2, "BUF")]}),
         lambda: json_response({"data": [team(1, "B-UF")]}),
         lambda: json_response([]),
         lambda: httpx.Response(200, text="<html>not json</html>"),
@@ -972,7 +898,6 @@ def test_unknown_job_lookup_raises_not_found(tmp_path: Path) -> None:
     ids=[
         "empty-data",
         "duplicate-id",
-        "duplicate-abbreviation",
         "abbreviation-with-punctuation",
         "not-an-object",
         "not-json",
@@ -1118,7 +1043,7 @@ def test_status_reports_elapsed_seconds_and_freezes_at_finish(
         return json_response({}, status=500)
 
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)
@@ -1157,7 +1082,7 @@ def test_failed_teams_lists_each_team_needing_manual_download(
         clock,
     )
     service = make_service(tmp_path, handler, clock)
-    caplog.set_level(logging.INFO, logger="sportsnet.application.data_download")
+    caplog.set_level(logging.INFO, logger="sportsneurd.application.data_download")
 
     job = service.start("nfl", 2008)
     snapshot = wait_for_job(service, job.job_id)

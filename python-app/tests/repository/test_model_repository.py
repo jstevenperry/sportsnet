@@ -6,12 +6,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sportsnet.adapters.model_repository import FilesystemModelRepository
-from sportsnet.domain.errors import NotFoundError, RepositoryError, ValidationError
-from sportsnet.domain.metrics import ClassificationMetrics
-from sportsnet.domain.models import ModelSpec
-from sportsnet.domain.preprocessing import Preprocessor
-from sportsnet.domain.schemas import SportSchema
+from sportsneurd.adapters.model_repository import FilesystemModelRepository
+from sportsneurd.domain.errors import NotFoundError, RepositoryError, ValidationError
+from sportsneurd.domain.metrics import ClassificationMetrics
+from sportsneurd.domain.models import ModelSpec
+from sportsneurd.domain.preprocessing import Preprocessor
+from sportsneurd.domain.schemas import SportSchema
 
 
 class _FakeBackend:

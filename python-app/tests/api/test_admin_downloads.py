@@ -7,17 +7,17 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sportsnet.application.data_download import (
+from sportsneurd.application.data_download import (
     ActiveDownloadJobError,
     DownloadJob,
     JobState,
     parse_seasons,
 )
-from sportsnet.application.dependencies import ApplicationDependencies
-from sportsnet.config import AppSettings
-from sportsnet.domain.errors import NotFoundError
-from sportsnet.main import create_app
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.application.dependencies import ApplicationDependencies
+from sportsneurd.config import AppSettings
+from sportsneurd.domain.errors import NotFoundError
+from sportsneurd.main import create_app
+from sportsneurd.sports.registry import SportRegistry
 
 
 class StubDownloads:

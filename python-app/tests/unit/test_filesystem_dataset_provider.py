@@ -3,13 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from sportsnet.adapters.filesystem_resources import FilesystemDatasetProvider
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.models import SeasonData, TournamentParticipant
-from sportsnet.sports.mlb.module import MLB
-from sportsnet.sports.ncaabb.module import NCAABB
-from sportsnet.sports.nfl.module import NFL
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.adapters.filesystem_resources import FilesystemDatasetProvider
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.models import SeasonData, TournamentParticipant
+from sportsneurd.sports.mlb.module import MLB
+from sportsneurd.sports.nba.module import NBA
+from sportsneurd.sports.ncaabb.module import NCAABB
+from sportsneurd.sports.nfl.module import NFL
+from sportsneurd.sports.registry import SportRegistry
 
 
 def _write(path, rows) -> None:
@@ -46,6 +47,25 @@ def test_nfl_training_years_come_from_data_folders_without_a_fixed_cap(
     assert provider.available_training_years("NFL") == (2009, 2024, 2030)
 
 
+def test_nba_training_years_come_from_data_folders_including_pre_2008(
+    tmp_path,
+) -> None:
+    root = tmp_path / "NBA" / "data"
+    complete = (
+        "Team-Stats.csv",
+        "Opponent-Stats.csv",
+        "Advanced-Stats.csv",
+        "Playoff-Participant-ALL.csv",
+    )
+    for year in (2000, 2008, 2025):
+        for filename in complete:
+            _write(root / str(year) / filename, [["header"], ["row"]])
+    _write(root / "2026" / "Team-Stats.csv", [["header"], ["row"]])
+    provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NBA,)))
+    provider.build = lambda sport, years: None
+    assert provider.available_training_years("NBA") == (2000, 2008, 2025)
+
+
 def test_training_years_validate_layout_of_available_resources(tmp_path) -> None:
     root = tmp_path / "NCAABB" / "data"
     directory = root / "2023"
@@ -80,10 +100,10 @@ def test_training_season_is_loaded_once_even_for_concurrent_requests(
         return (TournamentParticipant(year, "Alpha", MLB.output_classes[0]),)
 
     monkeypatch.setattr(
-        "sportsnet.adapters.filesystem_resources.load_mlb_season", season
+        "sportsneurd.adapters.filesystem_resources.load_mlb_season", season
     )
     monkeypatch.setattr(
-        "sportsnet.adapters.filesystem_resources.load_mlb_participants", participants
+        "sportsneurd.adapters.filesystem_resources.load_mlb_participants", participants
     )
     provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB, MLB)))
     year = MLB.training_years[0]
@@ -114,7 +134,7 @@ def test_tournament_season_is_cached_and_reloaded_when_files_change(
         return {"Alpha": SeasonData("mlb", year, "Alpha", (0.0,) * MLB.input_width)}
 
     monkeypatch.setattr(
-        "sportsnet.adapters.filesystem_resources.load_mlb_season", season
+        "sportsneurd.adapters.filesystem_resources.load_mlb_season", season
     )
     provider = FilesystemDatasetProvider(tmp_path, SportRegistry((NCAABB, MLB)))
     with ThreadPoolExecutor(max_workers=4) as executor:

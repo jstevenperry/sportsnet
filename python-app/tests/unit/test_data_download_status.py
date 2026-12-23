@@ -9,9 +9,9 @@ from typing import Any
 
 import httpx
 
-from sportsnet.adapters.balldontlie import RequestThrottle
-from sportsnet.application.data_download import DownloadService
-from sportsnet.status import Outcome, RunType, StatusService
+from sportsneurd.adapters.balldontlie import RequestThrottle
+from sportsneurd.application.data_download import DownloadService
+from sportsneurd.status import Outcome, RunType, StatusService
 
 TOKEN = "test-token-value"
 TODAY = date(2024, 1, 15)

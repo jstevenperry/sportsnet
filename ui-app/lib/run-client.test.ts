@@ -144,7 +144,7 @@ describe("startRun", () => {
       ok: false,
       status: null,
       code: null,
-      message: "Could not reach SportsNet on port 8287.",
+      message: "Could not reach SportsNeurd on port 8287.",
       correlationId: null,
       details: [],
     });

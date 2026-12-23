@@ -10,6 +10,37 @@ export interface ScheduleGame {
   homeScore: number | null;
   awayScore: number | null;
   invalid?: boolean;
+  // DraftKings American moneyline prices from the latest odds snapshot. Absent or null when unavailable.
+  h2h?: H2hPrices | null;
+}
+
+export interface H2hPrices {
+  home: number;
+  away: number;
+  // Bookmaker links from the odds response. Absent when the API did not return them.
+  event_link?: string;
+  home_link?: string;
+  away_link?: string;
+}
+
+// Formats a DraftKings price as American odds, or "--" when unavailable.
+export function formatPrice(price: number | undefined): string {
+  if (price === undefined) return "--";
+  return price > 0 ? `+${price}` : `${price}`;
+}
+
+// True when the predicted winner's h2h price is positive (an underdog), so the pick is a potential upset.
+export function isPotentialUpset(game: ScheduleGame, prediction: Prediction): boolean {
+  if (prediction.winner === game.awayTeam) return (game.h2h?.away ?? 0) > 0;
+  if (prediction.winner === game.homeTeam) return (game.h2h?.home ?? 0) > 0;
+  return false;
+}
+
+// Matchup text with each team's h2h price and network score in parentheses, as (h2h,score).
+export function matchupWithH2h(game: ScheduleGame, prediction: Prediction): string {
+  const away = formatPrice(game.h2h?.away);
+  const home = formatPrice(game.h2h?.home);
+  return `${game.awayTeam} (${away},${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${home},${prediction.homeScore ?? "-"})`;
 }
 
 export interface PredictionSchedule {
@@ -19,6 +50,8 @@ export interface PredictionSchedule {
   windowStart: string;
   dataDate: string | null;
   bdlDataDate: string | null;
+  // Eastern time with offset, e.g. 2026-10-28T11:30-04:00. Null when there are no odds files.
+  oddsDataDate: string | null;
   recent: ScheduleGame[];
   upcoming: ScheduleGame[];
 }
@@ -28,6 +61,13 @@ export function formatDataDate(isoDate: string | null): string {
   if (!isoDate) return "unknown";
   const [year, month, day] = isoDate.split("-");
   return `${month}/${day}/${year}`;
+}
+
+// Formats an odds timestamp (YYYY-MM-DDTHH:MM-04:00) as MM/DD/YYYY HH:MM, keeping its Eastern wall-clock time.
+export function formatOddsDateTime(stamp: string): string {
+  const [isoDate, time] = stamp.split("T");
+  const [year, month, day] = isoDate.split("-");
+  return `${month}/${day}/${year} ${time.slice(0, 5)}`;
 }
 
 export interface Prediction {
@@ -106,28 +146,6 @@ export function upcomingPickTone(game: ScheduleGame, scores: ReadonlyMap<string,
   return "none";
 }
 
-export const CURB_STOMP_FACTORS = [10, 100, 1000, 10000] as const;
-
-// Flags a predicted matchup where the higher network score is more than `factor` times the lower one.
-export function isCurbStomp(prediction: Prediction, factor: number): boolean {
-  if (prediction.homeScore === null || prediction.awayScore === null) return false;
-  const home = Number(prediction.homeScore);
-  const away = Number(prediction.awayScore);
-  if (home <= 0 || away <= 0) return false;
-  return Math.max(home, away) / Math.min(home, away) > factor;
-}
-
-export const NAIL_BITER_PERCENTS = [10, 20, 30, 50, 100] as const;
-
-// Flags a predicted matchup where the higher network score is less than `percent` above the lower one. Ties are flagged.
-export function isNailBiter(prediction: Prediction, percent: number): boolean {
-  if (prediction.homeScore === null || prediction.awayScore === null) return false;
-  const home = Number(prediction.homeScore);
-  const away = Number(prediction.awayScore);
-  if (home <= 0 || away <= 0) return false;
-  return Math.max(home, away) / Math.min(home, away) < 1 + percent / 100;
-}
-
 export interface ResultsReport {
   sport: string;
   schedule: PredictionSchedule;
@@ -165,26 +183,30 @@ export function buildResultsHtml({ sport, schedule, scores, generatedAt = new Da
       `<p>Correct predictions: ${correct} of ${valid.length} valid games.</p>`,
     ),
     table(
-      ["Date", "Matchup", "Final Score"],
+      [[{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Final Score" }]],
       recent.map(({ game }) => {
         const pickTone = recentPickTone(game, scores);
         const rowStyle = pickTone === "incorrect" ? TONE_STYLES.incorrect : "";
         const prediction = predict(game, scores);
         return [
-          { text: game.date, style: rowStyle },
-          { text: scoredMatchup(game, prediction), style: rowStyle },
+          { text: game.date, style: rowStyle, html: linkHtml(game.date, game.h2h?.event_link) },
+          { text: matchupWithH2h(game, prediction), style: rowStyle, html: matchupHtml(game, prediction) },
           { text: `${game.awayScore} - ${game.homeScore}`, style: TONE_STYLES[pickTone] },
         ];
       }),
     ),
     block("heading", ' {"level":3}', '<h3 class="wp-block-heading">Upcoming Predictions</h3>'),
     table(
-      ["Date", "Matchup", "Predicted Winner"],
+      [
+        [{ text: "" }, { text: "" }, { text: "", html: `${pill("ROAD WIN", TONE_STYLES.visitor)} ${pill("UPSET", TONE_STYLES.correct)}` }],
+        [{ text: "Date" }, { text: "Matchup", html: matchupHeaderHtml }, { text: "Predicted Winner" }],
+      ],
       schedule.upcoming.map((game) => {
         const prediction = predict(game, scores);
+        const upset = isPotentialUpset(game, prediction) ? TONE_STYLES.correct : "";
         return [
-          game.date,
-          scoredMatchup(game, prediction),
+          { text: game.date, style: upset, html: linkHtml(game.date, game.h2h?.event_link) },
+          { text: matchupWithH2h(game, prediction), style: upset, html: matchupHtml(game, prediction) },
           { text: winnerLabel(prediction.winner), style: TONE_STYLES[upcomingPickTone(game, scores)] },
         ];
       }),
@@ -203,28 +225,48 @@ const TONE_STYLES: Record<PickTone, string> = {
 
 const CELL_STYLE = "border-bottom:1px solid #d4d4d8;padding:0.25rem 0.75rem;text-align:left";
 
+const LINK_STYLE = "color:#1d4ed8;font-weight:bold;text-decoration:underline";
 
+// Matches the view's table header colors (.prediction-table th in app/globals.css).
+const HEADER_STYLE = "background-color:#6b7280;color:#fff";
 
-// Shows the teams with each team's network score in parentheses, for example "Away (101) at Home (98)".
-export function scoredMatchup(game: ScheduleGame, prediction: Prediction): string {
-  return `${game.awayTeam} (${prediction.awayScore ?? "-"}) at ${game.homeTeam} (${prediction.homeScore ?? "-"})`;
+// Matches the view's section-note text next to the Matchup header.
+const matchupHeaderHtml = `Matchup <span style="font-size:0.65rem;font-weight:normal;text-transform:none;white-space:nowrap">AWAY (H2H,NETWORK SCORE) AT HOME (H2H,NETWORK SCORE)</span>`;
+
+function pill(label: string, tone: string): string {
+  return `<span style="display:inline-block;white-space:nowrap;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.7rem;text-transform:uppercase;${tone}">${label}</span>`;
+}
+
+// Same text as matchupWithH2h, with each price linked when the odds provide its link.
+function matchupHtml(game: ScheduleGame, prediction: Prediction): string {
+  const h2h = game.h2h;
+  const away = `${escapeHtml(game.awayTeam)} (${linkHtml(formatPrice(h2h?.away), h2h?.away_link)},${escapeHtml(String(prediction.awayScore ?? "-"))})`;
+  const home = `${escapeHtml(game.homeTeam)} (${linkHtml(formatPrice(h2h?.home), h2h?.home_link)},${escapeHtml(String(prediction.homeScore ?? "-"))})`;
+  return `${away} at ${home}`;
+}
+
+// Matches the on-screen odds links (.odds-link in app/globals.css). Plain text when no link is given.
+function linkHtml(text: string, href: string | undefined): string {
+  if (!href) return escapeHtml(text);
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="${LINK_STYLE}">${escapeHtml(text)}</a>`;
 }
 
 function block(name: string, attributes: string, inner: string): string {
   return `<!-- wp:${name}${attributes} -->\n${inner}\n<!-- /wp:${name} -->`;
 }
 
-type Cell = string | { text: string; style: string };
+type Cell = string | { text: string; style?: string; html?: string };
 
 function cellHtml(tag: "th" | "td", cell: Cell): string {
   const text = typeof cell === "string" ? cell : cell.text;
-  const toneStyle = typeof cell === "string" || cell.style === "" ? "" : `${cell.style};`;
-  const style = tag === "th" ? "text-align:left" : `${toneStyle}${CELL_STYLE}`;
-  return `<${tag} style="${style}">${escapeHtml(text)}</${tag}>`;
+  const style = typeof cell === "string" ? "" : (cell.style ?? "");
+  const inner = typeof cell === "string" || cell.html === undefined ? escapeHtml(text) : cell.html;
+  const cssStyle = tag === "th" ? `text-align:left;${HEADER_STYLE}` : `${style ? `${style};` : ""}${CELL_STYLE}`;
+  return `<${tag} style="${cssStyle}">${inner}</${tag}>`;
 }
 
-function table(headers: string[], rows: Cell[][]): string {
-  const head = `<tr>${headers.map((cell) => cellHtml("th", cell)).join("")}</tr>`;
+function table(headerRows: Cell[][], rows: Cell[][]): string {
+  const head = headerRows.map((row) => `<tr>${row.map((cell) => cellHtml("th", cell)).join("")}</tr>`).join("");
   const body = rows.map((row) => `<tr>${row.map((cell) => cellHtml("td", cell)).join("")}</tr>`).join("");
   return block(
     "table",

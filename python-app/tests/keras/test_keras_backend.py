@@ -9,13 +9,13 @@ from threading import Event
 import numpy as np
 import pytest
 
-from sportsnet.adapters.keras_backend import KerasBackend, ModelSpec
-from sportsnet.application.batch import BatchService
-from sportsnet.application.training import TrainingRequest, TrainingService
-from sportsnet.domain.datasets import TrainingDataset
-from sportsnet.domain.errors import ValidationError
-from sportsnet.domain.schemas import SportSchema
-from sportsnet.sports.registry import SportRegistry
+from sportsneurd.adapters.keras_backend import KerasBackend, ModelSpec
+from sportsneurd.application.batch import BatchService
+from sportsneurd.application.training import TrainingRequest, TrainingService
+from sportsneurd.domain.datasets import TrainingDataset
+from sportsneurd.domain.errors import ValidationError
+from sportsneurd.domain.schemas import SportSchema
+from sportsneurd.sports.registry import SportRegistry
 
 pytestmark = pytest.mark.keras
 
@@ -238,8 +238,8 @@ def test_repeated_training_and_inference_do_not_accumulate_mach_ports() -> None:
         """
         import ctypes
         import numpy as np
-        from sportsnet.adapters.keras_backend import KerasBackend
-        from sportsnet.domain.models import ModelSpec
+        from sportsneurd.adapters.keras_backend import KerasBackend
+        from sportsneurd.domain.models import ModelSpec
 
         lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
         task = ctypes.c_uint.in_dll(lib, "mach_task_self_").value
@@ -306,8 +306,8 @@ def test_repeated_model_loads_do_not_grow_memory(tmp_path: Path) -> None:
         f"""
         import gc, os, subprocess
         from pathlib import Path
-        from sportsnet.adapters.keras_backend import KerasBackend
-        from sportsnet.domain.models import ModelSpec
+        from sportsneurd.adapters.keras_backend import KerasBackend
+        from sportsneurd.domain.models import ModelSpec
 
         def rss_mib():
             out = subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())])

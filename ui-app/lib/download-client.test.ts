@@ -4,7 +4,47 @@ import {
   fetchDownloadJob,
   seasonParam,
   startDownload,
+  startOddsDownload,
 } from "@/lib/download-client";
+
+describe("startOddsDownload", () => {
+  it("posts the sport and returns the synchronous outcome and message", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ jobId: "j", sport: "NBA", outcome: "COMPLETED", message: "Saved odds." }),
+          { status: 200 },
+        ),
+    );
+
+    const result = await startOddsDownload("http://localhost", 8287, "NBA", fetchImpl);
+
+    expect(result).toEqual({ ok: true, outcome: "COMPLETED", message: "Saved odds." });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8287/admin/odds/downloads?sport=NBA",
+      { method: "POST" },
+    );
+  });
+
+  it("reports the server message on failure", async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ message: "NO ODDS SPORT KEY FOR MLB" }), { status: 400 });
+
+    const result = await startOddsDownload("http://localhost", 8287, "MLB", fetchImpl);
+
+    expect(result).toEqual({ ok: false, message: "NO ODDS SPORT KEY FOR MLB" });
+  });
+
+  it("reports an unreachable process", async () => {
+    const fetchImpl = async () => {
+      throw new TypeError("network down");
+    };
+
+    const result = await startOddsDownload("http://localhost", 8287, "NBA", fetchImpl);
+
+    expect(result).toEqual({ ok: false, message: "Could not reach SportsNeurd on port 8287." });
+  });
+});
 
 describe("downloadYearOptions", () => {
   it("lists years from the current year down to 2000", () => {

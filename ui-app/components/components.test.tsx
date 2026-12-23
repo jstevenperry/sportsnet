@@ -25,20 +25,20 @@ const run = (overrides: Partial<RunStatus> = {}): RunStatus => ({
 describe("ProcessList", () => {
   const responders: Responder[] = [
     {
-      kind: "sportsnet",
+      kind: "sportsneurd",
       port: 8287,
-      status: { port: 8287, runs: [] },
+      status: { port: 8287, startedAtMillis: 0, runs: [] },
     },
     { kind: "unknown", port: 8300 },
   ];
 
-  it("lists SportsNet processes and unknown responders with their ports", () => {
+  it("lists SportsNeurd processes and unknown responders with their ports", () => {
     render(
       <ProcessList responders={responders} selectedPort={null} onSelect={() => {}} />,
     );
 
     expect(screen.getByText(/8287/)).toBeTruthy();
-    expect(screen.getByText(/SportsNet/)).toBeTruthy();
+    expect(screen.getByText(/SportsNeurd/)).toBeTruthy();
     expect(screen.getByText(/8300/)).toBeTruthy();
     expect(screen.getByText(/unknown/i)).toBeTruthy();
   });
@@ -127,6 +127,23 @@ describe("RunTable", () => {
     const bar = screen.getByRole("progressbar");
     expect(bar.getAttribute("aria-valuenow")).toBe("30");
     expect(screen.getByText("3 / 10")).toBeTruthy();
+  });
+
+  it("does not show the ACTIVITY field for an odds download run", () => {
+    render(<RunTable runs={[run({ runType: "ODDS_DOWNLOAD", sport: "NBA", activity: null })]} />);
+
+    expect(screen.queryByText("Activity")).toBeNull();
+  });
+
+  it("shows the result text under Messages for an odds download run", () => {
+    render(
+      <RunTable
+        runs={[run({ runType: "ODDS_DOWNLOAD", sport: "NBA", activity: null, result: "Odds file already exists: TheOddsAPI_20261222.json." })]}
+      />,
+    );
+
+    expect(screen.getByText("Messages")).toBeTruthy();
+    expect(screen.getByText("Odds file already exists: TheOddsAPI_20261222.json.")).toBeTruthy();
   });
 
   it("shows N/A when progress is null", () => {
@@ -255,6 +272,39 @@ function postCalls(fetchImpl: ReturnType<typeof fakeBackend>) {
 }
 
 describe("RunForm", () => {
+  it("labels the season download and offers an odds download with a sport selector only", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const runType = screen.getByLabelText("Run type");
+    expect(within(runType).getByRole("option", { name: "Download Season Data" })).toBeTruthy();
+
+    fireEvent.change(runType, { target: { value: "ODDS_DOWNLOAD" } });
+
+    expect(screen.queryByRole("group", { name: /Seasons/ })).toBeNull();
+    expect(screen.getByLabelText("Sport")).toBeTruthy();
+  });
+
+  it("starts an odds download for the selected sport", async () => {
+    const fetchImpl = fakeBackend(
+      () =>
+        new Response(
+          JSON.stringify({ jobId: "j", sport: "mlb", outcome: "COMPLETED", message: "Saved odds." }),
+          { status: 200 },
+        ),
+    );
+    renderForm(fetchImpl);
+    fireEvent.change(screen.getByLabelText("Run type"), {
+      target: { value: "ODDS_DOWNLOAD" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+
+    expect(await screen.findByText("Saved odds.")).toBeTruthy();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://localhost:8287/admin/odds/downloads?sport=mlb",
+      { method: "POST" },
+    );
+  });
+
   it("has no season type checkboxes for downloads", () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
     fireEvent.change(screen.getByLabelText("Run type"), {
@@ -305,6 +355,35 @@ describe("RunForm", () => {
     expect(
       (within(evalGroup).getByLabelText("2021") as HTMLInputElement).checked,
     ).toBe(true);
+  });
+
+  it("SELECT ALL checks every training year and clears the evaluation years", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/,
+    });
+    const evalGroup = screen.getByRole("group", { name: /yearsToEvaluateNetwork/ });
+
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "SELECT ALL" }));
+
+    const trainBoxes = within(trainGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(trainBoxes.every((box) => box.checked)).toBe(true);
+    const evalBoxes = within(evalGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(evalBoxes.every((box) => !box.checked)).toBe(true);
+  });
+
+  it("SELECT ALL toggles to UNSELECT ALL and clears the training years", async () => {
+    renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    const trainGroup = await screen.findByRole("group", {
+      name: /yearsToTrainNetwork/,
+    });
+
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "SELECT ALL" }));
+    fireEvent.click(within(trainGroup).getByRole("button", { name: "UNSELECT ALL" }));
+
+    const trainBoxes = within(trainGroup).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(trainBoxes.every((box) => !box.checked)).toBe(true);
+    expect(within(trainGroup).getByRole("button", { name: "SELECT ALL" })).toBeTruthy();
   });
 
   it("un-selects a year from the other list when it is selected", async () => {

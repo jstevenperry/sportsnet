@@ -1,6 +1,6 @@
 import pytest
 
-from sportsnet.application.network_summary import summarize_networks
+from sportsneurd.application.network_summary import summarize_networks
 
 pytestmark = pytest.mark.unit
 
