@@ -72,34 +72,6 @@ export default function Home() {
       </div>
       <div className="panels">
         <aside>
-          <h2>Processes</h2>
-          <ProcessList
-            responders={responders}
-            selectedPort={selectedPort}
-            onSelect={(port) => {
-              setSelectedPort(port);
-              setSelectedSport(null);
-              setSelectedAnalyticsSport(null);
-              setSelectedStartRun(false);
-              setShutdownMessage(null);
-            }}
-          />
-
-          <button
-            type="button"
-            className="sidebar-title-button"
-            aria-pressed={selectedStartRun}
-            onClick={() => {
-              setSelectedStartRun(true);
-              setSelectedPort(null);
-              setSelectedSport(null);
-              setSelectedAnalyticsSport(null);
-              setShutdownMessage(null);
-            }}
-          >
-            START RUN
-          </button>
-
           <h2>Predictions</h2>
           <ul>
             {config.sports.map((sport) => (
@@ -141,6 +113,34 @@ export default function Home() {
               </li>
             ))}
           </ul>
+
+          <h2>Processes</h2>
+          <ProcessList
+            responders={responders}
+            selectedPort={selectedPort}
+            onSelect={(port) => {
+              setSelectedPort(port);
+              setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
+              setSelectedStartRun(false);
+              setShutdownMessage(null);
+            }}
+          />
+
+          <button
+            type="button"
+            className="sidebar-title-button"
+            aria-pressed={selectedStartRun}
+            onClick={() => {
+              setSelectedStartRun(true);
+              setSelectedPort(null);
+              setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
+              setShutdownMessage(null);
+            }}
+          >
+            START RUN
+          </button>
         </aside>
 
         <div className="detail">

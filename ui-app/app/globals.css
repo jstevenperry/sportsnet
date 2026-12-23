@@ -73,6 +73,16 @@ code {
   display: flex;
   align-items: center;
   gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 8px solid #ffb3b3;
+  border-right: 8px solid #c8b3ff;
+  border-radius: 28px 0 28px 0;
+  background: var(--card);
+}
+
+.brand-header h1 {
+  min-width: 0;
 }
 
 .brand-icon {
@@ -227,6 +237,18 @@ fieldset {
 }
 
 @media (max-width: 720px) {
+  .brand-header {
+    flex-wrap: wrap;
+  }
+
+  .brand-header h1 {
+    flex: 1 1 0;
+  }
+
+  .brand-banner {
+    flex-basis: 100%;
+  }
+
   .panels {
     grid-template-columns: 1fr;
   }
