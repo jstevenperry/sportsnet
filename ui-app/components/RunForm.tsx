@@ -32,17 +32,19 @@ const OTHER_YEAR_FIELD: Record<string, string> = {
 
 interface RunFormProps {
   baseUrl: string;
-  port: number;
+  metadataPort: number | null;
   sports: string[];
-  busy: boolean;
+  findTargetPort: () => number | null;
   fetchImpl?: FetchLike;
 }
+
+const NO_IDLE_MESSAGE = "No idle SportsNeurd process is available. Start one, or wait for a run to finish.";
 
 type Loaded =
   | { key: string; fields: FieldMeta[]; years: number[]; tournamentYears: number[] }
   | { key: string; error: string };
 
-export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps) {
+export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchImpl }: RunFormProps) {
   const [sport, setSport] = useState(sports[0] ?? "");
   const [runType, setRunType] = useState<RunType>("SINGLE_TRAINING");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -57,14 +59,15 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const isOddsDownload = runType === "ODDS_DOWNLOAD";
   const usesTrainingFields = !isDownload && !isOddsDownload;
 
-  const key = `${port}/${sport}`;
+  const key = `${metadataPort}/${sport}`;
 
   useEffect(() => {
+    if (metadataPort === null) return;
     let active = true;
     Promise.all([
-      fetchNetworksMetadata(baseUrl, port, sport, fetchImpl),
-      fetchTrainingYears(baseUrl, port, sport, fetchImpl),
-      fetchTournamentYears(baseUrl, port, sport, fetchImpl),
+      fetchNetworksMetadata(baseUrl, metadataPort, sport, fetchImpl),
+      fetchTrainingYears(baseUrl, metadataPort, sport, fetchImpl),
+      fetchTournamentYears(baseUrl, metadataPort, sport, fetchImpl),
     ])
       .then(([fields, years, tournamentYears]) => {
         if (active) setLoaded({ key, fields, years, tournamentYears });
@@ -80,7 +83,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
     return () => {
       active = false;
     };
-  }, [baseUrl, port, sport, key, fetchImpl]);
+  }, [baseUrl, metadataPort, sport, key, fetchImpl]);
 
   const current = loaded?.key === key ? loaded : null;
   const allFields = current && "fields" in current ? current.fields : [];
@@ -147,6 +150,12 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
       setResult(null);
       return;
     }
+    const port = findTargetPort();
+    if (port === null) {
+      setErrors([NO_IDLE_MESSAGE]);
+      setResult(null);
+      return;
+    }
     setErrors([]);
     setPending(true);
     const outcome = await startRun({
@@ -164,6 +173,12 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   async function submitDownload() {
     if (downloadYears.length === 0) {
       setDownloadError("Select at least one year or ALL.");
+      setDownloadMessage(null);
+      return;
+    }
+    const port = findTargetPort();
+    if (port === null) {
+      setDownloadError(NO_IDLE_MESSAGE);
       setDownloadMessage(null);
       return;
     }
@@ -188,6 +203,11 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   async function submitOddsDownload() {
     setDownloadError(null);
     setDownloadMessage(null);
+    const port = findTargetPort();
+    if (port === null) {
+      setDownloadError(NO_IDLE_MESSAGE);
+      return;
+    }
     setPending(true);
     const outcome = await startOddsDownload(baseUrl, port, sport, fetchImpl);
     setPending(false);
@@ -354,7 +374,6 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
           className="lcars-button"
           disabled={
             pending ||
-            busy ||
             (usesTrainingFields && (!current || !("fields" in current)))
           }
         >

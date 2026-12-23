@@ -253,13 +253,16 @@ function fakeBackend(startResponse: () => Response) {
   );
 }
 
-function renderForm(fetchImpl: ReturnType<typeof fakeBackend>) {
+function renderForm(
+  fetchImpl: ReturnType<typeof fakeBackend>,
+  findTargetPort: () => number | null = () => 8287,
+) {
   return render(
     <RunForm
       baseUrl="http://localhost"
-      port={8287}
+      metadataPort={8287}
       sports={["mlb"]}
-      busy={false}
+      findTargetPort={findTargetPort}
       fetchImpl={fetchImpl}
     />,
   );
@@ -433,6 +436,32 @@ describe("RunForm", () => {
       maxNumberOfTrainingEpochs: 500,
       normalizer: "MIN_MAX",
     });
+  });
+
+  it("posts to the idle port returned when the run is submitted", async () => {
+    const fetchImpl = fakeBackend(() => new Response("{}", { status: 200 }));
+    const findTargetPort = vi.fn(() => 8290);
+    renderForm(fetchImpl, findTargetPort);
+    const trainGroup = await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    fireEvent.click(within(trainGroup).getByLabelText("2019"));
+
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    expect(await screen.findByText(/Run started/)).toBeTruthy();
+    expect(findTargetPort).toHaveBeenCalled();
+    expect(postCalls(fetchImpl)[0][0]).toBe("http://localhost:8290/mlb/networks");
+  });
+
+  it("shows an error and starts nothing when no idle process is available", async () => {
+    const fetchImpl = fakeBackend(() => new Response("{}", { status: 200 }));
+    renderForm(fetchImpl, () => null);
+    const trainGroup = await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    fireEvent.click(within(trainGroup).getByLabelText("2019"));
+
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+
+    expect(await screen.findByText(/No idle SportsNeurd process/)).toBeTruthy();
+    expect(postCalls(fetchImpl)).toHaveLength(0);
   });
 
   it("shows the server error message and details", async () => {
