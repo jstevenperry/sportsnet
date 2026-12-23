@@ -1,6 +1,7 @@
 import { formatDuration } from "@/lib/format-duration";
 import {
   formatDataDate,
+  formatOddsDateTime,
   formatPrice,
   isPotentialUpset,
   predict,
@@ -70,6 +71,11 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
         {schedule.bdlDataDate && (
           <span>
             <span className="pill-label">BDL data date</span> {formatDataDate(schedule.bdlDataDate)}
+          </span>
+        )}
+        {schedule.oddsDataDate && (
+          <span>
+            <span className="pill-label">Odds data date</span> {formatOddsDateTime(schedule.oddsDataDate)}
           </span>
         )}
       </p>

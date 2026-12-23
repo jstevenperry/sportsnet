@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatOddsDateTime,
   actualWinner,
   buildResultsHtml,
   isPotentialUpset,
@@ -180,6 +181,12 @@ describe("upcomingPickTone", () => {
   });
 });
 
+describe("formatOddsDateTime", () => {
+  it("formats the Eastern odds timestamp as MM/DD/YYYY HH:MM", () => {
+    expect(formatOddsDateTime("2026-10-28T11:30-04:00")).toBe("10/28/2026 11:30");
+  });
+});
+
 describe("buildResultsHtml", () => {
   const schedule: PredictionSchedule = {
     tournamentYear: 2026,
@@ -188,6 +195,7 @@ describe("buildResultsHtml", () => {
     windowStart: "2026-10-21",
     dataDate: "2026-10-20",
     bdlDataDate: "2026-10-21",
+    oddsDataDate: null,
     recent: [game({ id: 1 })],
     upcoming: [game({ id: 2, date: "2026-10-30", homeScore: null, awayScore: null })],
   };

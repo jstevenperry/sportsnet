@@ -11,6 +11,7 @@ const schedule: PredictionSchedule = {
   windowStart: "2026-10-21",
   dataDate: "2026-10-20",
   bdlDataDate: "2026-10-21",
+  oddsDataDate: "2026-10-28T11:30-04:00",
   recent: [],
   upcoming: [],
 };
@@ -34,6 +35,20 @@ describe("PredictionTables", () => {
     expect(line?.contains(screen.getByText("CSV data date"))).toBe(true);
     expect(line?.contains(screen.getByText("BDL data date"))).toBe(true);
     expect(line?.textContent).toContain("3");
+  });
+
+  it("shows the odds data date on the data-date line", () => {
+    render(<PredictionTables schedule={schedule} scores={new Map()} />);
+
+    const line = screen.getByText("CSV data date").closest("p");
+    expect(line?.contains(screen.getByText("Odds data date"))).toBe(true);
+    expect(line?.textContent).toContain("10/28/2026 11:30");
+  });
+
+  it("hides the odds data date when there are no odds", () => {
+    render(<PredictionTables schedule={{ ...schedule, oddsDataDate: null }} scores={new Map()} />);
+
+    expect(screen.queryByText("Odds data date")).toBeNull();
   });
 
   it("shows the elapsed time on the same line as the other run details", () => {

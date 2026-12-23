@@ -352,6 +352,27 @@ def test_schedule_reports_csv_and_bdl_data_dates(data_root: Path) -> None:
     assert schedule["bdlDataDate"] == "2026-10-28"
 
 
+def test_schedule_reports_odds_data_date_in_eastern_time(data_root: Path) -> None:
+    _season_2026(data_root)
+    _write_odds(
+        data_root,
+        "20261028",
+        [{"last_update": "2026-10-28T15:30:00Z", "bookmakers": []}],
+    )
+
+    schedule = load_schedule(data_root, date(2026, 10, 28), 7)
+
+    assert schedule["oddsDataDate"] == "2026-10-28T11:30-04:00"
+
+
+def test_odds_data_date_is_null_without_odds_files(data_root: Path) -> None:
+    _season_2026(data_root)
+
+    schedule = load_schedule(data_root, date(2026, 10, 28), 7)
+
+    assert schedule["oddsDataDate"] is None
+
+
 def test_data_date_check_is_skipped_after_season_end(data_root: Path) -> None:
     directory = _season_2026(data_root)
     _touch_csv(directory, date(2027, 5, 1))

@@ -27,7 +27,7 @@ describe("ProcessList", () => {
     {
       kind: "sportsneurd",
       port: 8287,
-      status: { port: 8287, runs: [] },
+      status: { port: 8287, startedAtMillis: 0, runs: [] },
     },
     { kind: "unknown", port: 8300 },
   ];

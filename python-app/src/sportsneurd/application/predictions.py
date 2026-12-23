@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from sportsneurd.application.odds_download import latest_update
 from sportsneurd.domain.errors import ValidationError
 
 FINAL_STATE = "final"
@@ -148,6 +149,7 @@ def load_schedule(
     season_ended = last_day < today
     data_date = _csv_data_date(data_root / str(year))
     bdl_date = _bdl_data_date(data_root / str(year))
+    odds_date = _odds_data_date(data_root / "odds")
 
     recent = []
     upcoming = []
@@ -169,6 +171,7 @@ def load_schedule(
         "windowStart": window_start.isoformat(),
         "dataDate": data_date.isoformat() if data_date else None,
         "bdlDataDate": bdl_date.isoformat() if bdl_date else None,
+        "oddsDataDate": odds_date,
         "recent": recent,
         "upcoming": upcoming,
     }
@@ -251,6 +254,21 @@ def _csv_data_date(directory: Path) -> date | None:
 
 def _bdl_data_date(directory: Path) -> date | None:
     return _latest_file_date(directory, "games_*.json")
+
+
+def _odds_data_date(odds_dir: Path) -> str | None:
+    """Return the newest odds file's latest The Odds API timestamp in Eastern time."""
+    if not odds_dir.is_dir():
+        return None
+    newest = max(
+        odds_dir.glob(ODDS_FILE_PATTERN), default=None, key=lambda path: path.name
+    )
+    if newest is None:
+        return None
+    stamp = latest_update(json.loads(newest.read_text(encoding="utf-8")))
+    if stamp is None:
+        return None
+    return stamp.astimezone(GAME_TIME_ZONE).isoformat(timespec="minutes")
 
 
 def _latest_file_date(directory: Path, pattern: str) -> date | None:

@@ -15,6 +15,7 @@ const schedule: PredictionSchedule = {
   windowStart: "2026-10-21",
   dataDate: "2026-10-20",
   bdlDataDate: "2026-10-20",
+  oddsDataDate: null,
   recent: [],
   upcoming: [],
 };

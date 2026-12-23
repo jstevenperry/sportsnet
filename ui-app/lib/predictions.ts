@@ -50,6 +50,8 @@ export interface PredictionSchedule {
   windowStart: string;
   dataDate: string | null;
   bdlDataDate: string | null;
+  // Eastern time with offset, e.g. 2026-10-28T11:30-04:00. Null when there are no odds files.
+  oddsDataDate: string | null;
   recent: ScheduleGame[];
   upcoming: ScheduleGame[];
 }
@@ -59,6 +61,13 @@ export function formatDataDate(isoDate: string | null): string {
   if (!isoDate) return "unknown";
   const [year, month, day] = isoDate.split("-");
   return `${month}/${day}/${year}`;
+}
+
+// Formats an odds timestamp (YYYY-MM-DDTHH:MM-04:00) as MM/DD/YYYY HH:MM, keeping its Eastern wall-clock time.
+export function formatOddsDateTime(stamp: string): string {
+  const [isoDate, time] = stamp.split("T");
+  const [year, month, day] = isoDate.split("-");
+  return `${month}/${day}/${year} ${time.slice(0, 5)}`;
 }
 
 export interface Prediction {

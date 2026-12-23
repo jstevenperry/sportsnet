@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { probePort } from "@/lib/status-client";
+import { formatStartedAt, probePort } from "@/lib/status-client";
 
 const BASE = "http://localhost";
 
@@ -91,5 +91,13 @@ describe("probePort", () => {
     );
 
     expect(await probePort(BASE, 8294, 20, fetchImpl)).toBeNull();
+  });
+});
+
+describe("formatStartedAt", () => {
+  it("formats the process start time as local MM/DD/YYYY HH:MM", () => {
+    const date = new Date(2026, 11, 22, 9, 5);
+
+    expect(formatStartedAt(date.getTime())).toBe("12/22/2026 09:05");
   });
 });

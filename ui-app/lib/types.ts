@@ -34,6 +34,7 @@ export interface RunStatus {
 
 export interface StatusResponse {
   port: number;
+  startedAtMillis: number;
   runs: RunStatus[];
 }
 

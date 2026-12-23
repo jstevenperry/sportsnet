@@ -9,6 +9,7 @@ import { RunTable } from "@/components/RunTable";
 import { config } from "@/lib/config";
 import { scanPorts, startPolling } from "@/lib/scanner";
 import { requestShutdown } from "@/lib/shutdown-client";
+import { formatStartedAt } from "@/lib/status-client";
 import type { Responder } from "@/lib/types";
 
 export default function Home() {
@@ -110,7 +111,13 @@ export default function Home() {
           {selected?.kind === "sportsneurd" && (
             <>
               <section>
-                <h2>Status on port {selected.port}</h2>
+                <div className="status-heading">
+                  <h2>Status on port {selected.port}</h2>
+                  <span>
+                    <span className="pill-label">When started</span>{" "}
+                    <strong>{formatStartedAt(selected.status.startedAtMillis)}</strong>
+                  </span>
+                </div>
                 <RunTable
                   runs={selected.status.runs}
                   baseUrl={config.baseUrl}

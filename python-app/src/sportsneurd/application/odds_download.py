@@ -115,8 +115,8 @@ class OddsDownloadService:
         path = self._odds_path(code)
         _, events = self._get(f"/v4/sports/{odds_key}/odds", dict(ODDS_REQUEST_PARAMS))
         if path.exists():
-            current = _latest_update(_parse_list(path.read_bytes(), path.name))
-            incoming = _latest_update(events)
+            current = latest_update(_parse_list(path.read_bytes(), path.name))
+            incoming = latest_update(events)
             if current is not None and (incoming is None or incoming <= current):
                 return Outcome.COMPLETED, (
                     f"Kept existing odds file {path.name}; the response is not newer."
@@ -184,7 +184,7 @@ def _parse_list(raw: bytes, source: str) -> list[Any]:
     return parsed
 
 
-def _latest_update(node: Any) -> datetime | None:
+def latest_update(node: Any) -> datetime | None:
     """Return the newest last_update at any depth, or None when there is none."""
     latest: datetime | None = None
     stack = [node]

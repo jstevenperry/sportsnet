@@ -90,10 +90,12 @@ class RunSnapshot:
 class StatusSnapshot:
     port: int | None
     runs: tuple[RunSnapshot, ...]
+    started_at_millis: int
 
     def to_dict(self) -> dict[str, object]:
         return {
             "port": self.port,
+            "startedAtMillis": self.started_at_millis,
             "runs": [run.to_dict() for run in self.runs],
         }
 
@@ -142,6 +144,7 @@ class StatusService:
     def __init__(self, port: int | None = None) -> None:
         self._lock = threading.Lock()
         self._port = port
+        self._started_at_millis = _now_millis()
         self._runs: dict[str, _RunRecord] = {}
 
     def bind_port(self, port: int) -> None:
@@ -213,6 +216,7 @@ class StatusService:
             return StatusSnapshot(
                 port=self._port,
                 runs=tuple(record.freeze() for record in self._runs.values()),
+                started_at_millis=self._started_at_millis,
             )
 
     def has_active_runs(self) -> bool:
