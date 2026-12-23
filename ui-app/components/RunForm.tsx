@@ -5,7 +5,7 @@ import { fetchNetworksMetadata, type FieldMeta } from "@/lib/metadata-client";
 import { fetchTrainingYears } from "@/lib/training-years-client";
 import { fetchTournamentYears } from "@/lib/tournament-years-client";
 import { defaultText, moveYear, optionsFor, textFromYears, yearsFromText } from "@/lib/form-values";
-import { fieldsForRunType } from "@/lib/run-types";
+import { fieldsForRunType, markRequiredFields } from "@/lib/run-types";
 import { buildRequestBody } from "@/lib/request-builder";
 import { startRun, type RunResult } from "@/lib/run-client";
 import {
@@ -50,6 +50,7 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<string[]>([]);
+  const [showOptional, setShowOptional] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   const [pending, setPending] = useState(false);
   const [downloadYears, setDownloadYears] = useState<string[]>([]);
@@ -70,7 +71,7 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
       fetchTournamentYears(baseUrl, metadataPort, sport, fetchImpl),
     ])
       .then(([fields, years, tournamentYears]) => {
-        if (active) setLoaded({ key, fields, years, tournamentYears });
+        if (active) setLoaded({ key, fields: markRequiredFields(fields), years, tournamentYears });
       })
       .catch((error: unknown) => {
         if (active) {
@@ -90,6 +91,7 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
   const years = current && "years" in current ? current.years : [];
   const tournamentYears = current && "tournamentYears" in current ? current.tournamentYears : [];
   const visible = fieldsForRunType(allFields, runType);
+  const displayed = showOptional ? visible : visible.filter((f) => f.required);
 
   function choicesFor(field: FieldMeta): string[] | null {
     if (field.name === "tournament_year") {
@@ -227,6 +229,16 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
   }
 
   const currentYear = new Date().getFullYear();
+  const fieldsReady = usesTrainingFields && !!current && "fields" in current;
+  const submitButton = (
+    <button
+      type="submit"
+      className="lcars-button"
+      disabled={pending || (usesTrainingFields && !fieldsReady)}
+    >
+      Start run
+    </button>
+  );
 
   return (
     <section className="run-form">
@@ -297,24 +309,27 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
 
         {usesTrainingFields && current && "fields" in current && (
           <fieldset>
-            {visible.map((field) => {
+            {displayed.map((field) => {
               if (YEAR_FIELDS.has(field.name)) {
                 const selected = yearsFromText(valueOf(field));
                 return (
-                  <fieldset key={field.name}>
-                    <legend>
-                      {field.alias}
-                      {field.required && <span> (required)</span>}
+                  <fieldset key={field.name} aria-labelledby={`year-label-${field.name}`}>
+                    <div className="year-header">
+                      <span id={`year-label-${field.name}`} className="year-label">
+                        {field.alias}
+                        {field.required && <span> (required)</span>}
+                      </span>
                       <button
                         type="button"
                         className="legend-toggle"
+                        data-active={selected.length === years.length && years.length > 0}
                         onClick={() => toggleAllYears(field.name)}
                       >
                         {selected.length === years.length && years.length > 0
                           ? "UNSELECT ALL"
                           : "SELECT ALL"}
                       </button>
-                    </legend>
+                    </div>
                     <div className="year-options">
                     {years.map((year) => (
                       <label key={year}>
@@ -330,6 +345,20 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
                       </label>
                     ))}
                     </div>
+                    {field.name === "years_to_evaluate" && (
+                      <div className="toggle-row">
+                        <button
+                          type="button"
+                          className="optional-toggle"
+                          aria-pressed={showOptional}
+                          data-active={showOptional}
+                          onClick={() => setShowOptional((v) => !v)}
+                        >
+                          {showOptional ? "DISPLAY ONLY REQUIRED FIELDS" : "DISPLAY OPTIONAL FIELDS"}
+                        </button>
+                        {submitButton}
+                      </div>
+                    )}
                   </fieldset>
                 );
               }
@@ -369,16 +398,7 @@ export function RunForm({ baseUrl, metadataPort, sports, findTargetPort, fetchIm
           </fieldset>
         )}
 
-        <button
-          type="submit"
-          className="lcars-button"
-          disabled={
-            pending ||
-            (usesTrainingFields && (!current || !("fields" in current)))
-          }
-        >
-          Start run
-        </button>
+        {!fieldsReady && submitButton}
       </form>
 
       {(isDownload || isOddsDownload) && downloadError && <p role="alert">{downloadError}</p>}

@@ -320,13 +320,63 @@ describe("RunForm", () => {
 
   it("has no per-field use checkboxes", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    fireEvent.click(await screen.findByRole("button", { name: /display optional fields/i }));
     await screen.findByText("maxNumberOfTrainingEpochs");
 
     expect(screen.queryAllByRole("checkbox", { name: /^Use / })).toHaveLength(0);
   });
 
+  it("hides optional fields by default and toggles them with DISPLAY OPTIONAL FIELDS", async () => {
+    const fetchImpl = fakeBackend(() => new Response("{}", { status: 200 }));
+    renderForm(fetchImpl);
+    await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    expect(screen.queryByText("maxNumberOfTrainingEpochs")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /display optional fields/i }));
+    expect(await screen.findByText("maxNumberOfTrainingEpochs")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /display only required fields/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /display only required fields/i }));
+    expect(screen.queryByText("maxNumberOfTrainingEpochs")).toBeNull();
+  });
+
+  it("shows the toggle state on DISPLAY OPTIONAL FIELDS and SELECT ALL", async () => {
+    renderForm(fakeBackend(() => new Response("{}", { status: 200 })));
+    const group = await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    const selectAll = within(group).getByRole("button", { name: "SELECT ALL" });
+    expect(selectAll.getAttribute("data-active")).toBe("false");
+
+    fireEvent.click(selectAll);
+    expect(
+      within(group).getByRole("button", { name: "UNSELECT ALL" }).getAttribute("data-active"),
+    ).toBe("true");
+
+    const toggle = screen.getByRole("button", { name: /display optional fields/i });
+    expect(toggle.getAttribute("data-active")).toBe("false");
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole("button", { name: /display only required fields/i }).getAttribute("data-active"),
+    ).toBe("true");
+  });
+
+  it("keeps SELECT ALL outside the YEARSTOTRAINNETWORK label", async () => {
+    renderForm(fakeBackend(() => new Response("{}", { status: 200 })));
+    const group = await screen.findByRole("group", { name: /yearsToTrainNetwork/ });
+    expect(within(group).getByText(/^yearsToTrainNetwork/).closest("button")).toBeNull();
+    expect(within(group).getByRole("button", { name: "SELECT ALL" })).toBeTruthy();
+  });
+
+  it("places the toggle button below the YEARSTOEVALUATENETWORK checkboxes", async () => {
+    renderForm(fakeBackend(() => new Response("{}", { status: 200 })));
+    const group = await screen.findByRole("group", { name: /yearsToEvaluateNetwork/ });
+    const toggle = within(group).getByRole("button", { name: /display optional fields/i });
+    expect(toggle).toBeTruthy();
+    expect(toggle.parentElement?.querySelector("button[type='submit']")).toBeTruthy();
+  });
+
   it("prefills fields that have defaults", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
+    fireEvent.click(await screen.findByRole("button", { name: /display optional fields/i }));
 
     expect(
       ((await screen.findByLabelText("maxNumberOfTrainingEpochs")) as HTMLInputElement)
@@ -336,7 +386,7 @@ describe("RunForm", () => {
 
   it("renders fields with choices as a dropdown preselected to the default", async () => {
     renderForm(fakeBackend(() => new Response("", { status: 200 })));
-
+    fireEvent.click(await screen.findByRole("button", { name: /display optional fields/i }));
     const select = (await screen.findByLabelText("normalizer")) as HTMLSelectElement;
     expect(select.tagName).toBe("SELECT");
     expect(select.value).toBe("MIN_MAX");

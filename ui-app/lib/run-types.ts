@@ -3,6 +3,17 @@ import type { RunType } from "@/lib/types";
 
 const SIMULATION_FIELDS = new Set(["tournament_year"]);
 const BATCH_ONLY_FIELDS = new Set(["number_of_batch_iterations"]);
+const UI_REQUIRED_FIELDS = new Set([
+  "number_of_hidden_layers",
+  "network_performance_threshold",
+  "number_of_batch_iterations",
+]);
+
+export function markRequiredFields(fields: FieldMeta[]): FieldMeta[] {
+  return fields.map((f) =>
+    UI_REQUIRED_FIELDS.has(f.name) ? { ...f, required: true } : f,
+  );
+}
 
 export function fieldsForRunType(
   fields: FieldMeta[],
