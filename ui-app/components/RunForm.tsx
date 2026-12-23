@@ -209,7 +209,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
   const currentYear = new Date().getFullYear();
 
   return (
-    <section>
+    <section className="run-form">
       <h2>Start a run</h2>
       <form onSubmit={onSubmit}>
         <div className="controls">
@@ -351,6 +351,7 @@ export function RunForm({ baseUrl, port, sports, busy, fetchImpl }: RunFormProps
 
         <button
           type="submit"
+          className="lcars-button"
           disabled={
             pending ||
             busy ||

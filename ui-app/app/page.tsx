@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { AnalyticsView } from "@/components/AnalyticsView";
 import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessList } from "@/components/ProcessList";
 import { RunForm } from "@/components/RunForm";
@@ -17,6 +18,8 @@ export default function Home() {
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
   const [shutdownMessage, setShutdownMessage] = useState<string | null>(null);
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
+  const [refreshIntervalMs, setRefreshIntervalMs] = useState(30000);
+  const [selectedAnalyticsSport, setSelectedAnalyticsSport] = useState<string | null>(null);
 
   useEffect(
     () =>
@@ -73,6 +76,7 @@ export default function Home() {
             onSelect={(port) => {
               setSelectedPort(port);
               setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
               setShutdownMessage(null);
             }}
           />
@@ -86,6 +90,27 @@ export default function Home() {
                   aria-pressed={selectedSport === sport}
                   onClick={() => {
                     setSelectedSport(sport);
+                    setSelectedAnalyticsSport(null);
+                    setSelectedPort(null);
+                    setShutdownMessage(null);
+                  }}
+                >
+                  {sport.toUpperCase()}
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <h2>Analytics</h2>
+          <ul>
+            {config.sports.map((sport) => (
+              <li key={sport}>
+                <button
+                  type="button"
+                  aria-pressed={selectedAnalyticsSport === sport}
+                  onClick={() => {
+                    setSelectedAnalyticsSport(sport);
+                    setSelectedSport(null);
                     setSelectedPort(null);
                     setShutdownMessage(null);
                   }}
@@ -102,7 +127,19 @@ export default function Home() {
             <PredictionsView key={selectedSport} sport={selectedSport} />
           )}
 
-          {!selectedSport && !selected && <p>Select a process to see its status.</p>}
+          {selectedAnalyticsSport && (
+            <AnalyticsView
+              key={selectedAnalyticsSport}
+              sport={selectedAnalyticsSport}
+              responders={responders}
+              refreshIntervalMs={refreshIntervalMs}
+              onRefreshIntervalChange={setRefreshIntervalMs}
+            />
+          )}
+
+          {!selectedSport && !selectedAnalyticsSport && !selected && (
+            <p>Select a process to see its status.</p>
+          )}
 
           {selected?.kind === "unknown" && (
             <p>Port {selected.port} is not SportsNeurd.</p>
@@ -125,6 +162,7 @@ export default function Home() {
                 />
                 <button
                   type="button"
+                  className="lcars-button"
                   disabled={busy}
                   onClick={() => handleShutdown(selected.port)}
                 >

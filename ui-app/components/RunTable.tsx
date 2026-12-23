@@ -475,7 +475,7 @@ function RunAgainButton({
 
   return (
     <div className="run-again">
-      <button type="button" onClick={onClick} disabled={disabled || pending}>
+      <button type="button" className="lcars-button" onClick={onClick} disabled={disabled || pending}>
         Run again
       </button>
       {result?.ok && <p>Batch started (HTTP {result.status}).</p>}

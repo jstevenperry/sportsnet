@@ -22,7 +22,7 @@ export function RankingTable({ text, sport, tournamentYear }: RankingTableProps)
     URL.revokeObjectURL(url);
   };
   return (
-    <details className="ranking" open>
+    <details className="ranking">
       <summary>Tournament ranking</summary>
       {parsed.summary && <p>{parsed.summary}</p>}
       <button type="button" onClick={download}>
