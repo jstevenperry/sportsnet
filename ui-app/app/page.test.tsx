@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { startPolling } from "@/lib/scanner";
 
 vi.mock("next/image", () => ({
   default: ({
@@ -25,10 +26,6 @@ vi.mock("@/components/PredictionsView", () => ({
   PredictionsView: () => <div>Predictions view</div>,
 }));
 
-vi.mock("@/components/AnalyticsView", () => ({
-  AnalyticsView: () => <div>Analytics view</div>,
-}));
-
 vi.mock("@/components/RunTable", () => ({
   RunTable: () => <div>Run table</div>,
 }));
@@ -39,6 +36,22 @@ vi.mock("@/lib/scanner", () => ({
 }));
 
 import Home from "./page";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(startPolling).mockImplementation(() => () => {});
+});
+
+describe("Home header", () => {
+  it("places the banner before the title and the icon after it", () => {
+    render(<Home />);
+
+    const banner = screen.getByAltText("SportsNeurd banner");
+    const title = screen.getByRole("heading", { name: "SportsNeurd Control" });
+    const icon = screen.getByAltText("Brain Sports Analytics icon");
+    expect(Array.from(title.parentElement?.children ?? [])).toEqual([banner, title, icon]);
+  });
+});
 
 describe("Home sidebar", () => {
   it("places START RUN below Analytics", () => {
@@ -66,5 +79,47 @@ describe("Home sidebar", () => {
     expect(analytics.nextElementSibling?.nextElementSibling).toBe(processes);
     expect(processes.nextElementSibling).toBe(processList);
     expect(processList.nextElementSibling).toBe(startRun);
+  });
+
+  it("defaults analytics to 90 seconds and preserves a changed interval across sports", () => {
+    render(<Home />);
+
+    const sports = screen.getByRole("heading", { name: "Analytics" }).nextElementSibling;
+    if (!(sports instanceof HTMLElement)) throw new Error("Missing analytics sports");
+    fireEvent.click(within(sports).getByRole("button", { name: "NFL" }));
+
+    const refresh = screen.getByRole("combobox", { name: "Refresh interval" });
+    expect(refresh).toHaveProperty("value", "90000");
+
+    fireEvent.change(refresh, { target: { value: "60000" } });
+    fireEvent.click(within(sports).getByRole("button", { name: "NBA" }));
+    expect(screen.getByRole("combobox", { name: "Refresh interval" })).toHaveProperty("value", "60000");
+  });
+
+  it("keeps analytics data when navigating away and back", async () => {
+    vi.mocked(startPolling).mockImplementation(({ onResults }) => {
+      onResults([{ kind: "sportsneurd", port: 8290, status: { port: 8290, startedAtMillis: 0, runs: [] } }]);
+      return () => {};
+    });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      sport: "nfl", totalNetworks: 3, networksByTrainingYear: [], networksByEvaluationYear: [],
+      networksByTrainingYears: [], networksByEvaluationYears: [],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<Home />);
+
+    const analytics = screen.getByRole("heading", { name: "Analytics" }).nextElementSibling;
+    const predictions = screen.getByRole("heading", { name: "Predictions" }).nextElementSibling;
+    if (!(analytics instanceof HTMLElement) || !(predictions instanceof HTMLElement)) {
+      throw new Error("Missing sport lists");
+    }
+    fireEvent.click(within(analytics).getByRole("button", { name: "NFL" }));
+    expect(await screen.findByText("3", { selector: "strong" })).toBeTruthy();
+
+    fireEvent.click(within(predictions).getByRole("button", { name: "NFL" }));
+    fireEvent.click(within(analytics).getByRole("button", { name: "NFL" }));
+
+    expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -110,15 +110,121 @@ describe("AnalyticsView", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("shows a spinner while the summary loads", () => {
+  it("shows the initial loading spinner in the heading without blocking the screen", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
 
     render(<AnalyticsView sport="nba" baseUrl="http://localhost" responders={[sportsneurd]} refreshIntervalMs={30000} onRefreshIntervalChange={() => {}} />);
 
-    const status = screen.getByRole("status");
-    expect(status.textContent).toContain("Loading network summary");
-    expect(status.classList.contains("loading-overlay")).toBe(true);
-    expect(status.querySelector(".spinner")).not.toBeNull();
+    const spinner = screen.getByRole("img", { name: "Loading network summary" });
+    expect(screen.getByRole("heading", { name: /Analytics:/ }).contains(spinner)).toBe(true);
+    expect(document.querySelector(".loading-overlay")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Refresh interval" })).toHaveProperty("disabled", false);
+  });
+
+  it("retains a summary after leaving and returning without immediately refetching", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, summary));
+    vi.stubGlobal("fetch", fetchMock);
+    const summaryCache = new Map();
+    const props = {
+      sport: "nba",
+      baseUrl: "http://localhost",
+      responders: [sportsneurd],
+      refreshIntervalMs: 90000,
+      onRefreshIntervalChange: () => {},
+      summaryCache,
+    };
+
+    const { unmount } = render(<AnalyticsView {...props} />);
+    expect(await screen.findByText("Total networks")).toBeTruthy();
+    unmount();
+
+    render(<AnalyticsView {...props} />);
+    expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps summaries separate by sport, backend, and port", async () => {
+    const fetchMock = vi.fn(async (url: string) => jsonResponse(200, {
+      ...summary, totalNetworks: url === "http://localhost:8290/nba/networks/summary" ? 3 : 7,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const props = {
+      sport: "nba", baseUrl: "http://localhost", responders: [sportsneurd],
+      refreshIntervalMs: 90000, onRefreshIntervalChange: () => {}, summaryCache: new Map(),
+    };
+    const { rerender } = render(<AnalyticsView {...props} />);
+    expect(await screen.findByText("3", { selector: "strong" })).toBeTruthy();
+
+    rerender(<AnalyticsView {...props} sport="nfl" />);
+    expect(screen.queryByText("3", { selector: "strong" })).toBeNull();
+    expect(await screen.findByText("7", { selector: "strong" })).toBeTruthy();
+    rerender(<AnalyticsView {...props} />);
+    expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
+
+    rerender(<AnalyticsView {...props} baseUrl="http://other" />);
+    expect(screen.queryByText("3", { selector: "strong" })).toBeNull();
+    expect(await screen.findByText("7", { selector: "strong" })).toBeTruthy();
+    rerender(<AnalyticsView {...props} responders={[{ ...sportsneurd, port: 8291 }]} />);
+    expect(screen.queryByText("3", { selector: "strong" })).toBeNull();
+    expect(await screen.findByText("7", { selector: "strong" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("reuses a pending request when leaving and returning while loading", async () => {
+    let finish!: (response: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    const summaryCache = new Map();
+    const props = {
+      sport: "nba", baseUrl: "http://localhost", responders: [sportsneurd],
+      refreshIntervalMs: 90000, onRefreshIntervalChange: () => {}, summaryCache,
+    };
+
+    const { unmount } = render(<AnalyticsView {...props} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    unmount();
+    render(<AnalyticsView {...props} />);
+    expect(screen.getByRole("img", { name: "Loading network summary" })).toBeTruthy();
+
+    finish(jsonResponse(200, summary));
+    expect(await screen.findByText("3", { selector: "strong" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows cached data while refreshing it after the interval has passed", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, summary))
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const summaryCache = new Map();
+    const props = {
+      sport: "nba", baseUrl: "http://localhost", responders: [sportsneurd],
+      refreshIntervalMs: 50, onRefreshIntervalChange: () => {}, summaryCache,
+    };
+    const { unmount } = render(<AnalyticsView {...props} />);
+    expect(await screen.findByText("Total networks")).toBeTruthy();
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    render(<AnalyticsView {...props} />);
+    expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
+    expect(await screen.findByRole("img", { name: "Refreshing network summary" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains the last summary and shows an error when a refresh fails", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, summary))
+      .mockResolvedValue(jsonResponse(500, { message: "disk unavailable" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AnalyticsView sport="nba" baseUrl="http://localhost" responders={[sportsneurd]} refreshIntervalMs={50} onRefreshIntervalChange={() => {}} />,
+    );
+
+    expect(await screen.findByText("Total networks")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toContain("disk unavailable");
+    expect(screen.getByText("3", { selector: "strong" })).toBeTruthy();
   });
 
   it("asks for a running process when none is found", () => {

@@ -2,7 +2,7 @@
 
 Next.js control app for SportsNeurd processes. It scans a port range on the local host, shows each SportsNeurd process and its runs, and starts single training, batch training, or simulation runs. A prediction run scans from the lowest port up and uses the first SportsNeurd process with no running run. During the simulation, the progress panel shows the process port. If none is free, it reports `NO FREE PROCESS TRY AGAIN LATER`.
 
-The ANALYTICS list shows, for the selected sport, the saved network counts from `GET /{sport}/networks/summary`. It uses the lowest SportsNeurd port found by the scan. It shows a message when no SportsNeurd process is running. It refetches the summary on the interval chosen in the Refresh interval dropdown (10 to 120 seconds, default 30 seconds).
+The ANALYTICS list shows, for the selected sport, the saved network counts from `GET /{sport}/networks/summary`. It uses the lowest SportsNeurd port found by the scan. It shows a message when no SportsNeurd process is running. It refreshes the summary after the interval chosen in the Refresh interval dropdown (10 to 120 seconds, default 90 seconds). A spinner in the heading shows when a request is in progress without blocking the page. The last summary stays available when you navigate away and return during the same page session; if it is due for refresh, it remains visible while the request runs. A failed refresh shows an error and keeps the last summary.
 
 ## Configuration
 
