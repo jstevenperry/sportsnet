@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { AnalyticsView } from "@/components/AnalyticsView";
+import { AnalyticsView, type AnalyticsCache } from "@/components/AnalyticsView";
 import { PredictionsView } from "@/components/PredictionsView";
 import { ProcessList } from "@/components/ProcessList";
 import { RunForm } from "@/components/RunForm";
@@ -20,8 +20,9 @@ export default function Home() {
   const [selectedPort, setSelectedPort] = useState<number | null>(null);
   const [shutdownMessage, setShutdownMessage] = useState<string | null>(null);
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
-  const [refreshIntervalMs, setRefreshIntervalMs] = useState(30000);
+  const [refreshIntervalMs, setRefreshIntervalMs] = useState(90000);
   const [selectedAnalyticsSport, setSelectedAnalyticsSport] = useState<string | null>(null);
+  const [analyticsCache] = useState<AnalyticsCache>(() => new Map());
   const [selectedStartRun, setSelectedStartRun] = useState(false);
 
   useEffect(
@@ -53,6 +54,13 @@ export default function Home() {
   return (
     <main>
       <div className="brand-header">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/SportsNeurdBanner.png"
+          alt="SportsNeurd banner"
+          className="brand-banner"
+        />
+        <h1>SportsNeurd Control</h1>
         <Image
           src="/brain-sports-analytics-icon.png"
           alt="Brain Sports Analytics icon"
@@ -61,45 +69,9 @@ export default function Home() {
           className="brand-icon"
           priority
         />
-        <h1>SportsNeurd Control</h1>
-        {/* Plain img: the banner is intentionally stretched by CSS, which next/image flags. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/SportsNeurdBanner.png"
-          alt="SportsNeurd banner"
-          className="brand-banner"
-        />
       </div>
       <div className="panels">
         <aside>
-          <h2>Processes</h2>
-          <ProcessList
-            responders={responders}
-            selectedPort={selectedPort}
-            onSelect={(port) => {
-              setSelectedPort(port);
-              setSelectedSport(null);
-              setSelectedAnalyticsSport(null);
-              setSelectedStartRun(false);
-              setShutdownMessage(null);
-            }}
-          />
-
-          <button
-            type="button"
-            className="sidebar-title-button"
-            aria-pressed={selectedStartRun}
-            onClick={() => {
-              setSelectedStartRun(true);
-              setSelectedPort(null);
-              setSelectedSport(null);
-              setSelectedAnalyticsSport(null);
-              setShutdownMessage(null);
-            }}
-          >
-            START RUN
-          </button>
-
           <h2>Predictions</h2>
           <ul>
             {config.sports.map((sport) => (
@@ -141,6 +113,34 @@ export default function Home() {
               </li>
             ))}
           </ul>
+
+          <h2>Processes</h2>
+          <ProcessList
+            responders={responders}
+            selectedPort={selectedPort}
+            onSelect={(port) => {
+              setSelectedPort(port);
+              setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
+              setSelectedStartRun(false);
+              setShutdownMessage(null);
+            }}
+          />
+
+          <button
+            type="button"
+            className="sidebar-title-button"
+            aria-pressed={selectedStartRun}
+            onClick={() => {
+              setSelectedStartRun(true);
+              setSelectedPort(null);
+              setSelectedSport(null);
+              setSelectedAnalyticsSport(null);
+              setShutdownMessage(null);
+            }}
+          >
+            START RUN
+          </button>
         </aside>
 
         <div className="detail">
@@ -164,6 +164,7 @@ export default function Home() {
               responders={responders}
               refreshIntervalMs={refreshIntervalMs}
               onRefreshIntervalChange={setRefreshIntervalMs}
+              summaryCache={analyticsCache}
             />
           )}
 

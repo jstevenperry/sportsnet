@@ -6,7 +6,6 @@ import {
   isPotentialUpset,
   predict,
   recentPickTone,
-  upcomingPickTone,
   winnerLabel,
   type Prediction,
   type PredictionSchedule,
@@ -40,15 +39,23 @@ function MatchupCell({ game, prediction }: { game: ScheduleGame; prediction: Pre
   );
 }
 
-function DateCell({ game, className }: { game: ScheduleGame; className?: string }) {
+function DateCell({ game }: { game: ScheduleGame }) {
   return (
-    <td className={className}>
+    <td>
       <LinkedText text={game.date} href={game.h2h?.event_link} />
     </td>
   );
 }
 
-// Shows recent results with the whole row colored by whether the SportsNeurd prediction was correct.
+function upsetTooltip(game: ScheduleGame, prediction: Prediction): string {
+  const awayWins = prediction.winner === game.awayTeam;
+  const winner = awayWins ? game.awayTeam : game.homeTeam;
+  const opponent = awayWins ? game.homeTeam : game.awayTeam;
+  const winnerOdds = formatPrice(awayWins ? game.h2h?.away : game.h2h?.home);
+  const opponentOdds = formatPrice(awayWins ? game.h2h?.home : game.h2h?.away);
+  return `Possible upset: SportsNeurd picks ${winner} (${winnerOdds}) to beat ${opponent} (${opponentOdds}). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.`;
+}
+
 export function PredictionTables({ schedule, scores, networksUsed = null, elapsedMillis = null }: PredictionTablesProps) {
   return (
     <>
@@ -99,12 +106,21 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
               {schedule.recent.map((game) => {
                 const prediction = predict(game, scores);
                 const tone = recentPickTone(game, scores);
-                const rowClass = tone === "incorrect" ? "pick-incorrect" : undefined;
                 return (
                   <tr key={game.id}>
-                    <DateCell game={game} className={rowClass} />
-                    <td className={rowClass}><MatchupCell game={game} prediction={prediction} /></td>
-                    <td className={`pick pick-${tone}`}>{`${game.awayScore} - ${game.homeScore}`}</td>
+                    <DateCell game={game} />
+                    <td className={tone === "incorrect" ? "pick-incorrect" : undefined}>
+                      <MatchupCell game={game} prediction={prediction} />
+                      {tone === "incorrect" && (
+                        <span className="pill-label prediction-indicator incorrect-indicator" title="SportsNeurd has spawned an agent to re-examine its purpose in life 😭">INCORRECT PICK</span>
+                      )}
+                    </td>
+                    <td>
+                      {`${game.awayScore} - ${game.homeScore}`}
+                      {tone === "correct" && (
+                        <span className="pill-label prediction-indicator pick-correct" title="SportsNeurd got this one right">&#x2713;</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -113,21 +129,12 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
         )}
       </details>
 
-      <details>
+      <details open>
         <summary>
           <strong>Upcoming games</strong>
         </summary>
         <table className="prediction-table upcoming-table">
           <thead>
-            <tr className="control-row">
-              <th />
-              <th />
-
-              <th className="road-win-cell">
-                <span className="pill-label pick-visitor">ROAD WIN</span>
-                <span className="pill-label upset-pill">UPSET</span>
-              </th>
-            </tr>
             <tr>
               <th>Date</th>
               <th>
@@ -146,9 +153,19 @@ export function PredictionTables({ schedule, scores, networksUsed = null, elapse
                 const prediction = predict(game, scores);
                 return (
                   <tr key={game.id}>
-                    <DateCell game={game} className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined} />
-                    <td className={isPotentialUpset(game, prediction) ? "upset-cell" : undefined}><MatchupCell game={game} prediction={prediction} /></td>
-                    <td className={`pick pick-${upcomingPickTone(game, scores)}`}>{winnerLabel(prediction.winner)}</td>
+                    <DateCell game={game} />
+                    <td>
+                      <MatchupCell game={game} prediction={prediction} />
+                      {isPotentialUpset(game, prediction) && (
+                        <span className="pill-label prediction-indicator upset-pill" title={upsetTooltip(game, prediction)}>NEURD ALERT</span>
+                      )}
+                    </td>
+                    <td>
+                      {winnerLabel(prediction.winner)}
+                      {prediction.winner === game.awayTeam && (
+                        <span className="pill-label prediction-indicator pick-visitor" title={`The ${game.awayTeam} should win this one on the road`}>ROAD WIN</span>
+                      )}
+                    </td>
                   </tr>
                 );
               })

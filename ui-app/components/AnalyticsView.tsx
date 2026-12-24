@@ -11,12 +11,22 @@ import {
 } from "@/lib/analytics-client";
 import type { Responder } from "@/lib/types";
 
+interface AnalyticsCacheEntry {
+  summary?: NetworkSummary;
+  error?: string;
+  updatedAt?: number;
+  pending?: Promise<AnalyticsCacheEntry>;
+}
+
+export type AnalyticsCache = Map<string, AnalyticsCacheEntry>;
+
 interface AnalyticsViewProps {
   sport: string;
   baseUrl?: string;
   responders: Responder[];
   refreshIntervalMs: number;
   onRefreshIntervalChange: (ms: number) => void;
+  summaryCache?: AnalyticsCache;
 }
 
 export function AnalyticsView({
@@ -25,48 +35,64 @@ export function AnalyticsView({
   responders,
   refreshIntervalMs,
   onRefreshIntervalChange,
+  summaryCache,
 }: AnalyticsViewProps) {
   const port = pickSportsneurdPort(responders);
-  const requestKey = port === null ? null : `${baseUrl}:${port}/${sport}`;
-  const [result, setResult] = useState<{
-    key: string;
-    summary?: NetworkSummary;
-    error?: string;
-  } | null>(null);
-  const current = result?.key === requestKey ? result : null;
-  const [refreshing, setRefreshing] = useState(false);
+  const requestKey = port === null ? null : JSON.stringify([baseUrl, port, sport]);
+  const [localCache] = useState<AnalyticsCache>(() => new Map());
+  const cache = summaryCache ?? localCache;
+  const current = requestKey === null ? null : cache.get(requestKey);
+  const [, updateView] = useState(0);
 
   useEffect(() => {
     if (port === null || requestKey === null) return;
     let ignore = false;
-    const load = (background: boolean) => {
-      if (background) setRefreshing(true);
-      fetchNetworkSummary({ baseUrl, port, sport })
-        .then((summary) => {
-          if (!ignore) setResult({ key: requestKey, summary });
-        })
-        .catch((caught: unknown) => {
-          if (!ignore) {
-            setResult({
-              key: requestKey,
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      const previous = cache.get(requestKey);
+      let pending = previous?.pending;
+      if (!pending) {
+        pending = fetchNetworkSummary({ baseUrl, port, sport }).then(
+          (summary) => {
+            const entry = { summary, updatedAt: Date.now() };
+            cache.set(requestKey, entry);
+            return entry;
+          },
+          (caught: unknown) => {
+            const entry = {
+              summary: previous?.summary,
               error: caught instanceof Error ? caught.message : String(caught),
-            });
-          }
-        })
-        .finally(() => setRefreshing(false));
+              updatedAt: Date.now(),
+            };
+            cache.set(requestKey, entry);
+            return entry;
+          },
+        );
+        cache.set(requestKey, { ...previous, pending });
+      }
+      updateView((version) => version + 1);
+      pending.then(() => {
+        if (ignore) return;
+        updateView((version) => version + 1);
+        if (refreshIntervalMs) timer = setTimeout(load, refreshIntervalMs);
+      });
     };
-    load(false);
-    const timer = refreshIntervalMs
-      ? setInterval(() => load(true), refreshIntervalMs)
-      : undefined;
+    const cached = cache.get(requestKey);
+    if (cached?.pending || cached?.updatedAt === undefined) {
+      load();
+    } else if (refreshIntervalMs) {
+      timer = setTimeout(load, Math.max(0, cached.updatedAt + refreshIntervalMs - Date.now()));
+    }
     return () => {
       ignore = true;
-      if (timer !== undefined) clearInterval(timer);
+      if (timer !== undefined) clearTimeout(timer);
     };
-  }, [baseUrl, port, sport, requestKey, refreshIntervalMs]);
+  }, [baseUrl, port, sport, requestKey, refreshIntervalMs, cache]);
 
   const summary = current?.summary;
   const error = current?.error;
+  const loading = port !== null && !summary && !error;
+  const refreshing = requestKey !== null && Boolean(cache.get(requestKey)?.pending);
 
   return (
     <section className="analytics">
@@ -74,14 +100,14 @@ export function AnalyticsView({
         <span>
           <span className="pill-label">Analytics:</span> {sport.toUpperCase()}
         </span>
-        {refreshing && (
+        {(loading || refreshing) && (
           <span className="refreshing-indicator">
             <span
               className="spinner"
               role="img"
-              aria-label="Refreshing network summary"
+              aria-label={loading ? "Loading network summary" : "Refreshing network summary"}
             />
-            <span>Refreshing...</span>
+            <span>{loading ? "Loading..." : "Refreshing..."}</span>
           </span>
         )}
         {summary && (
@@ -92,12 +118,6 @@ export function AnalyticsView({
       </h2>
       <RefreshIntervalSelect value={refreshIntervalMs} onChange={onRefreshIntervalChange} />
       {port === null && <p>No SportsNeurd process is running.</p>}
-      {port !== null && !summary && !error && (
-        <div className="loading-overlay" role="status">
-          <span className="spinner spinner-large" aria-hidden="true" />
-          <p>Loading network summary...</p>
-        </div>
-      )}
       {error && <p role="alert">{error}</p>}
       {summary && (
         <>

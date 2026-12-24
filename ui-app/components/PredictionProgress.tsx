@@ -55,6 +55,7 @@ export function PredictionProgress({ port, sport, tournamentYear, startedAt }: P
         {sport.toUpperCase()} tournament simulation for {tournamentYear}. This can take a few
         minutes. <strong>DO NOT CLOSE THIS PAGE.</strong>
       </p>
+      <p>SportsNeurd process: {port}</p>
       <p>Elapsed: {formatDuration(elapsedSeconds)}</p>
       {run?.activity && <p>Activity: {run.activity}</p>}
       {run?.progress && (

@@ -59,18 +59,21 @@ describe("PredictionTables", () => {
     expect(line?.textContent).toContain("00:01:05");
   });
 
-  it("collapses the Upcoming games section by default", () => {
+  it("expands the Upcoming games section by default and lets it be collapsed", () => {
     const { container } = render(<PredictionTables schedule={schedule} scores={new Map()} />);
 
     const details = container.querySelectorAll("details")[1];
-    expect(details?.open).toBe(false);
+    expect(details?.open).toBe(true);
     expect(details?.querySelector("summary")?.textContent).toBe("Upcoming games");
+    fireEvent.click(screen.getByText("Upcoming games"));
+    expect(details?.open).toBe(false);
   });
 
-  it("shows the ROAD WIN and UPSET pills above the Predicted Winner column", () => {
+  it("does not show ROAD WIN or NEURD ALERT pills in the upcoming table header", () => {
     render(<PredictionTables schedule={schedule} scores={new Map()} />);
 
-    expect(screen.getByText("ROAD WIN").closest("th")?.textContent).toContain("UPSET");
+    expect(screen.queryByText("ROAD WIN")).toBeNull();
+    expect(screen.queryByText("NEURD ALERT")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
   });
   it("shows the AWAY AT HOME legend in the Matchup column header", () => {
@@ -85,10 +88,11 @@ describe("PredictionTables", () => {
     expect(legend.classList.contains("section-note")).toBe(true);
   });
 
-  it("colors only the Final Score cell of a recent game by prediction result", () => {
+  it("highlights incorrect matchups and shows result pills on recent games", () => {
     const recent = [
       { id: 1, date: "2026-10-22", homeTeam: "Alpha", awayTeam: "Beta", homeScore: 110, awayScore: 90 },
       { id: 2, date: "2026-10-23", homeTeam: "Gamma", awayTeam: "Delta", homeScore: 80, awayScore: 95 },
+      { id: 3, date: "2026-10-24", homeTeam: "Alpha", awayTeam: "Unknown", homeScore: 110, awayScore: 90 },
     ];
     const scores = new Map([
       ["Alpha", "100"],
@@ -98,16 +102,29 @@ describe("PredictionTables", () => {
     ]);
     render(<PredictionTables schedule={{ ...schedule, recent }} scores={scores} />);
 
-    const correct = screen.getByText("90 - 110");
-    const incorrect = screen.getByText("95 - 80");
-    expect(correct.classList.contains("pick-correct")).toBe(true);
-    expect(incorrect.classList.contains("pick-incorrect")).toBe(true);
-    expect(correct.closest("tr")?.classList.contains("pick-correct")).toBe(false);
-    expect(incorrect.closest("tr")?.classList.contains("pick-incorrect")).toBe(false);
-    const incorrectCells = Array.from(screen.getByText("2026-10-23").closest("tr")?.querySelectorAll("td") ?? []);
-    expect(incorrectCells).toHaveLength(3);
-    expect(incorrectCells.every((cell) => cell.classList.contains("pick-incorrect"))).toBe(true);
-    expect(screen.getByText("2026-10-22").classList.contains("pick-incorrect")).toBe(false);
+    const correct = screen.getByText("2026-10-22").closest("tr") as HTMLElement;
+    const incorrect = screen.getByText("2026-10-23").closest("tr") as HTMLElement;
+    const noPrediction = screen.getByText("2026-10-24").closest("tr") as HTMLElement;
+    const check = within(correct).getByTitle("SportsNeurd got this one right");
+    const cross = within(incorrect).getByTitle("SportsNeurd has spawned an agent to re-examine its purpose in life 😭");
+    expect(check.textContent).toBe("\u2713");
+    expect(check.classList.contains("pick-correct")).toBe(true);
+    expect(check.closest("td")).toBe(correct.querySelectorAll("td")[2]);
+    expect(cross.textContent).toBe("INCORRECT PICK");
+    expect(cross.classList.contains("incorrect-indicator")).toBe(true);
+    expect(cross.closest("td")).toBe(incorrect.querySelectorAll("td")[1]);
+    expect(incorrect.querySelectorAll("td")[1].classList.contains("pick-incorrect")).toBe(true);
+    expect(incorrect.querySelectorAll("td")[0].classList.contains("pick-incorrect")).toBe(false);
+    expect(incorrect.querySelectorAll("td")[2].classList.contains("pick-incorrect")).toBe(false);
+    for (const row of [correct, noPrediction]) {
+      expect(row.classList.contains("pick-correct")).toBe(false);
+      expect(row.classList.contains("pick-incorrect")).toBe(false);
+      expect(Array.from(row.querySelectorAll("td")).every((cell) =>
+        !cell.classList.contains("pick-correct") && !cell.classList.contains("pick-incorrect"),
+      )).toBe(true);
+    }
+    expect(within(noPrediction).queryByTitle("SportsNeurd got this one right")).toBeNull();
+    expect(within(noPrediction).queryByText("INCORRECT PICK")).toBeNull();
   });
 
   it("shows each team's h2h price next to its name in the upcoming matchup and in the header", () => {
@@ -185,23 +202,65 @@ describe("PredictionTables", () => {
     expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
-  it("flags an upcoming row green when the predicted winner is a positive-priced underdog", () => {
+  it("shows small road win and upset pills beside the corresponding game data", () => {
     const upcoming = [
       { id: 1, date: "2026-10-30", homeTeam: "Alpha", awayTeam: "Beta", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },
       { id: 2, date: "2026-10-31", homeTeam: "Gamma", awayTeam: "Delta", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },
+      { id: 3, date: "2026-11-01", homeTeam: "Epsilon", awayTeam: "Zeta", homeScore: null, awayScore: null, h2h: { home: 130, away: -150 } },
+      { id: 4, date: "2026-11-02", homeTeam: "Eta", awayTeam: "Theta", homeScore: null, awayScore: null, h2h: null },
+      { id: 5, date: "2026-11-03", homeTeam: "Iota", awayTeam: "Kappa", homeScore: null, awayScore: null, h2h: { home: 130, away: -150 } },
+      { id: 6, date: "2026-11-04", homeTeam: "Iota", awayTeam: "Unknown", homeScore: null, awayScore: null, h2h: { home: -150, away: 130 } },
     ];
     const scores = new Map([
       ["Beta", "101"],
       ["Alpha", "50"],
       ["Gamma", "101"],
       ["Delta", "50"],
+      ["Epsilon", "101"],
+      ["Zeta", "50"],
+      ["Eta", "100"],
+      ["Theta", "100"],
+      ["Iota", "50"],
+      ["Kappa", "101"],
     ]);
     render(<PredictionTables schedule={{ ...schedule, upcoming }} scores={scores} />);
 
-    expect(screen.getByText("2026-10-30").closest("td")?.classList.contains("upset-cell")).toBe(true);
-    expect(screen.getByText("2026-10-30").closest("tr")?.querySelector("td:nth-child(2)")?.classList.contains("upset-cell")).toBe(true);
-    expect(screen.getByText("2026-10-31").closest("td")?.classList.contains("upset-cell")).toBe(false);
-    expect(screen.getByText("UPSET").classList.contains("upset-pill")).toBe(true);
+    const roadUpset = screen.getByText("2026-10-30").closest("tr") as HTMLElement;
+    const cells = roadUpset.querySelectorAll("td");
+    const roadWin = within(roadUpset).getByText("ROAD WIN");
+    const upset = within(roadUpset).getByText("NEURD ALERT");
+    expect(roadWin.closest("td")).toBe(cells[2]);
+    expect(cells[2].textContent).toContain("Beta");
+    expect(roadWin.getAttribute("title")).toBe("The Beta should win this one on the road");
+    expect(roadWin.classList.contains("pick-visitor")).toBe(true);
+    expect(cells[2].classList.contains("pick-visitor")).toBe(false);
+    expect(upset.closest("td")).toBe(cells[1]);
+    expect(upset.getAttribute("title")).toBe(
+      "Possible upset: SportsNeurd picks Beta (+130) to beat Alpha (-150). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.",
+    );
+    expect(upset.classList.contains("upset-pill")).toBe(true);
+    expect(Array.from(cells).every((cell) => !cell.classList.contains("upset-cell"))).toBe(true);
+
+    const homeFavorite = screen.getByText("2026-10-31").closest("tr") as HTMLElement;
+    expect(within(homeFavorite).queryByText("ROAD WIN")).toBeNull();
+    expect(within(homeFavorite).queryByText("NEURD ALERT")).toBeNull();
+    const homeUpset = screen.getByText("2026-11-01").closest("tr") as HTMLElement;
+    const homeUpsetPill = within(homeUpset).getByText("NEURD ALERT");
+    expect(homeUpsetPill.closest("td")).toBe(homeUpset.querySelectorAll("td")[1]);
+    expect(homeUpsetPill.getAttribute("title")).toBe(
+      "Possible upset: SportsNeurd picks Epsilon (+130) to beat Zeta (-150). Positive odds show profit on a $100 bet; negative odds show the amount needed to win $100 profit.",
+    );
+    expect(within(homeUpset).queryByText("ROAD WIN")).toBeNull();
+    const tie = screen.getByText("2026-11-02").closest("tr") as HTMLElement;
+    expect(within(tie).queryByText("ROAD WIN")).toBeNull();
+    expect(within(tie).queryByText("NEURD ALERT")).toBeNull();
+    const roadFavorite = screen.getByText("2026-11-03").closest("tr") as HTMLElement;
+    expect(within(roadFavorite).getByText("ROAD WIN").getAttribute("title"))
+      .toBe("The Kappa should win this one on the road");
+    expect(within(roadFavorite).queryByText("NEURD ALERT")).toBeNull();
+    const noPrediction = screen.getByText("2026-11-04").closest("tr") as HTMLElement;
+    expect(within(noPrediction).queryByText("ROAD WIN")).toBeNull();
+    expect(within(noPrediction).queryByText("NEURD ALERT")).toBeNull();
   });
 
   it("uses a smaller font class for the upcoming games table", () => {
